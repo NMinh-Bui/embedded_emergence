@@ -1,0 +1,478 @@
+[
+  {
+    "wire": "W001",
+    "from": "NUCLEO:PB14@CN10-28",
+    "to": "DR1:ENA",
+    "kind": "pwm",
+    "sheet": 1
+  },
+  {
+    "wire": "W002",
+    "from": "NUCLEO:PC0@CN7-38",
+    "to": "DR1:IN1",
+    "kind": "in1",
+    "sheet": 1
+  },
+  {
+    "wire": "W003",
+    "from": "NUCLEO:PC1@CN7-36",
+    "to": "DR1:IN2",
+    "kind": "in2",
+    "sheet": 1
+  },
+  {
+    "wire": "W004",
+    "from": "NUCLEO:PB15@CN10-26",
+    "to": "DR1:ENB",
+    "kind": "pwm",
+    "sheet": 1
+  },
+  {
+    "wire": "W005",
+    "from": "NUCLEO:PC2@CN7-35",
+    "to": "DR1:IN3",
+    "kind": "in1",
+    "sheet": 1
+  },
+  {
+    "wire": "W006",
+    "from": "NUCLEO:PC3@CN7-37",
+    "to": "DR1:IN4",
+    "kind": "in2",
+    "sheet": 1
+  },
+  {
+    "wire": "W007",
+    "from": "DR1:OUT1",
+    "to": "M1:motor_red",
+    "kind": "motor+",
+    "sheet": 1
+  },
+  {
+    "wire": "W008",
+    "from": "DR1:OUT2",
+    "to": "M1:motor_black",
+    "kind": "motor-",
+    "sheet": 1
+  },
+  {
+    "wire": "W009",
+    "from": "DR1:OUT3",
+    "to": "M2:motor_red",
+    "kind": "motor+",
+    "sheet": 1
+  },
+  {
+    "wire": "W010",
+    "from": "DR1:OUT4",
+    "to": "M2:motor_black",
+    "kind": "motor-",
+    "sheet": 1
+  },
+  {
+    "wire": "W011",
+    "from": "PS12:+",
+    "to": "DR1:9-24V+",
+    "kind": "12V",
+    "sheet": 1
+  },
+  {
+    "wire": "W012",
+    "from": "DR1:PGND",
+    "to": "PS12:-",
+    "kind": "PGND",
+    "sheet": 1
+  },
+  {
+    "wire": "W013",
+    "from": "NUCLEO:GND@CN6-6",
+    "to": "DR1:GND_logic",
+    "kind": "GND",
+    "sheet": 1
+  },
+  {
+    "wire": "W014",
+    "from": "NUCLEO:3V3@CN6-4",
+    "to": "DR1:REF",
+    "kind": "3V3",
+    "sheet": 1
+  },
+  {
+    "wire": "W015",
+    "from": "M1:encoder_A",
+    "to": "NUCLEO:PA15@CN7-17",
+    "kind": "A",
+    "sheet": 1
+  },
+  {
+    "wire": "W016",
+    "from": "M1:encoder_B",
+    "to": "NUCLEO:PB3@CN10-31",
+    "kind": "B",
+    "sheet": 1
+  },
+  {
+    "wire": "W017",
+    "from": "PS5:+",
+    "to": "M1:encoder_5V",
+    "kind": "5V",
+    "sheet": 1
+  },
+  {
+    "wire": "W018",
+    "from": "PS5:-",
+    "to": "M1:encoder_GND",
+    "kind": "GND",
+    "sheet": 1
+  },
+  {
+    "wire": "W019",
+    "from": "M2:encoder_A",
+    "to": "NUCLEO:PB4@CN10-27",
+    "kind": "A",
+    "sheet": 1
+  },
+  {
+    "wire": "W020",
+    "from": "M2:encoder_B",
+    "to": "NUCLEO:PB5@CN10-29",
+    "kind": "B",
+    "sheet": 1
+  },
+  {
+    "wire": "W021",
+    "from": "PS5:+",
+    "to": "M2:encoder_5V",
+    "kind": "5V",
+    "sheet": 1
+  },
+  {
+    "wire": "W022",
+    "from": "PS5:-",
+    "to": "M2:encoder_GND",
+    "kind": "GND",
+    "sheet": 1
+  },
+  {
+    "wire": "W023",
+    "from": "NUCLEO:PB8@CN10-3",
+    "to": "DR2:ENA",
+    "kind": "pwm",
+    "sheet": 2
+  },
+  {
+    "wire": "W024",
+    "from": "NUCLEO:PC4@CN10-34",
+    "to": "DR2:IN1",
+    "kind": "in1",
+    "sheet": 2
+  },
+  {
+    "wire": "W025",
+    "from": "NUCLEO:PC5@CN10-6",
+    "to": "DR2:IN2",
+    "kind": "in2",
+    "sheet": 2
+  },
+  {
+    "wire": "W026",
+    "from": "NUCLEO:PB9@CN10-5",
+    "to": "DR2:ENB",
+    "kind": "pwm",
+    "sheet": 2
+  },
+  {
+    "wire": "W027",
+    "from": "NUCLEO:PC10@CN7-1",
+    "to": "DR2:IN3",
+    "kind": "in1",
+    "sheet": 2
+  },
+  {
+    "wire": "W028",
+    "from": "NUCLEO:PC11@CN7-2",
+    "to": "DR2:IN4",
+    "kind": "in2",
+    "sheet": 2
+  },
+  {
+    "wire": "W029",
+    "from": "DR2:OUT1",
+    "to": "M3:motor_red",
+    "kind": "motor+",
+    "sheet": 2
+  },
+  {
+    "wire": "W030",
+    "from": "DR2:OUT2",
+    "to": "M3:motor_black",
+    "kind": "motor-",
+    "sheet": 2
+  },
+  {
+    "wire": "W031",
+    "from": "DR2:OUT3",
+    "to": "M4:motor_red",
+    "kind": "motor+",
+    "sheet": 2
+  },
+  {
+    "wire": "W032",
+    "from": "DR2:OUT4",
+    "to": "M4:motor_black",
+    "kind": "motor-",
+    "sheet": 2
+  },
+  {
+    "wire": "W033",
+    "from": "PS12:+",
+    "to": "DR2:9-24V+",
+    "kind": "12V",
+    "sheet": 2
+  },
+  {
+    "wire": "W034",
+    "from": "DR2:PGND",
+    "to": "PS12:-",
+    "kind": "PGND",
+    "sheet": 2
+  },
+  {
+    "wire": "W035",
+    "from": "NUCLEO:GND@CN6-7",
+    "to": "DR2:GND_logic",
+    "kind": "GND",
+    "sheet": 2
+  },
+  {
+    "wire": "W036",
+    "from": "NUCLEO:3V3@CN7-16",
+    "to": "DR2:REF",
+    "kind": "3V3",
+    "sheet": 2
+  },
+  {
+    "wire": "W037",
+    "from": "M3:encoder_A",
+    "to": "NUCLEO:PB6@CN10-17",
+    "kind": "A",
+    "sheet": 2
+  },
+  {
+    "wire": "W038",
+    "from": "M3:encoder_B",
+    "to": "NUCLEO:PB7@CN7-21",
+    "kind": "B",
+    "sheet": 2
+  },
+  {
+    "wire": "W039",
+    "from": "PS5:+",
+    "to": "M3:encoder_5V",
+    "kind": "5V",
+    "sheet": 2
+  },
+  {
+    "wire": "W040",
+    "from": "PS5:-",
+    "to": "M3:encoder_GND",
+    "kind": "GND",
+    "sheet": 2
+  },
+  {
+    "wire": "W041",
+    "from": "M4:encoder_A",
+    "to": "NUCLEO:PA0@CN7-28",
+    "kind": "A",
+    "sheet": 2
+  },
+  {
+    "wire": "W042",
+    "from": "M4:encoder_B",
+    "to": "NUCLEO:PA1@CN7-30",
+    "kind": "B",
+    "sheet": 2
+  },
+  {
+    "wire": "W043",
+    "from": "PS5:+",
+    "to": "M4:encoder_5V",
+    "kind": "5V",
+    "sheet": 2
+  },
+  {
+    "wire": "W044",
+    "from": "PS5:-",
+    "to": "M4:encoder_GND",
+    "kind": "GND",
+    "sheet": 2
+  },
+  {
+    "wire": "W045",
+    "from": "NUCLEO:PA6@CN10-13",
+    "to": "DR3:ENA",
+    "kind": "pwm",
+    "sheet": 3
+  },
+  {
+    "wire": "W046",
+    "from": "NUCLEO:PC12@CN7-3",
+    "to": "DR3:IN1",
+    "kind": "in1",
+    "sheet": 3
+  },
+  {
+    "wire": "W047",
+    "from": "NUCLEO:PD2@CN7-4",
+    "to": "DR3:IN2",
+    "kind": "in2",
+    "sheet": 3
+  },
+  {
+    "wire": "W048",
+    "from": "NUCLEO:PA7@CN10-15",
+    "to": "DR3:ENB",
+    "kind": "pwm",
+    "sheet": 3
+  },
+  {
+    "wire": "W049",
+    "from": "NUCLEO:PB0@CN7-34",
+    "to": "DR3:IN3",
+    "kind": "in1",
+    "sheet": 3
+  },
+  {
+    "wire": "W050",
+    "from": "NUCLEO:PB1@CN10-24",
+    "to": "DR3:IN4",
+    "kind": "in2",
+    "sheet": 3
+  },
+  {
+    "wire": "W051",
+    "from": "DR3:OUT1",
+    "to": "M5:motor_red",
+    "kind": "motor+",
+    "sheet": 3
+  },
+  {
+    "wire": "W052",
+    "from": "DR3:OUT2",
+    "to": "M5:motor_black",
+    "kind": "motor-",
+    "sheet": 3
+  },
+  {
+    "wire": "W053",
+    "from": "DR3:OUT3",
+    "to": "M6:motor_red",
+    "kind": "motor+",
+    "sheet": 3
+  },
+  {
+    "wire": "W054",
+    "from": "DR3:OUT4",
+    "to": "M6:motor_black",
+    "kind": "motor-",
+    "sheet": 3
+  },
+  {
+    "wire": "W055",
+    "from": "PS12:+",
+    "to": "DR3:9-24V+",
+    "kind": "12V",
+    "sheet": 3
+  },
+  {
+    "wire": "W056",
+    "from": "DR3:PGND",
+    "to": "PS12:-",
+    "kind": "PGND",
+    "sheet": 3
+  },
+  {
+    "wire": "W057",
+    "from": "NUCLEO:GND@CN5-7",
+    "to": "DR3:GND_logic",
+    "kind": "GND",
+    "sheet": 3
+  },
+  {
+    "wire": "W058",
+    "from": "NUCLEO:3V3@CN7-12",
+    "to": "DR3:REF",
+    "kind": "3V3",
+    "sheet": 3
+  },
+  {
+    "wire": "W059",
+    "from": "M5:encoder_A",
+    "to": "NUCLEO:PA8@CN10-23",
+    "kind": "A",
+    "sheet": 3
+  },
+  {
+    "wire": "W060",
+    "from": "M5:encoder_B",
+    "to": "NUCLEO:PA9@CN10-21",
+    "kind": "B",
+    "sheet": 3
+  },
+  {
+    "wire": "W061",
+    "from": "PS5:+",
+    "to": "M5:encoder_5V",
+    "kind": "5V",
+    "sheet": 3
+  },
+  {
+    "wire": "W062",
+    "from": "PS5:-",
+    "to": "M5:encoder_GND",
+    "kind": "GND",
+    "sheet": 3
+  },
+  {
+    "wire": "W063",
+    "from": "M6:encoder_A",
+    "to": "NUCLEO:PC6@CN10-4",
+    "kind": "A",
+    "sheet": 3
+  },
+  {
+    "wire": "W064",
+    "from": "M6:encoder_B",
+    "to": "NUCLEO:PC7@CN10-19",
+    "kind": "B",
+    "sheet": 3
+  },
+  {
+    "wire": "W065",
+    "from": "PS5:+",
+    "to": "M6:encoder_5V",
+    "kind": "5V",
+    "sheet": 3
+  },
+  {
+    "wire": "W066",
+    "from": "PS5:-",
+    "to": "M6:encoder_GND",
+    "kind": "GND",
+    "sheet": 3
+  },
+  {
+    "wire": "W067",
+    "from": "NUCLEO:GND@CN7-20",
+    "to": "PS5:-",
+    "kind": "GND",
+    "sheet": 1
+  },
+  {
+    "wire": "W068",
+    "from": "PS5:-",
+    "to": "PS12:-",
+    "kind": "GND",
+    "sheet": 1
+  }
+]

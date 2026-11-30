@@ -1,0 +1,21 @@
+# Local IDE workspace and generated build outputs
+.metadata/
+/.settings/language.settings.xml
+/Debug/
+/Release/
+/build/
+*.su
+*.cyclo
+
+# LaTeX build products and local exports
+/docs/latex_*/*.aux
+/docs/latex_*/*.log
+/docs/latex_*/*.out
+/docs/latex_*/*.toc
+/docs/latex_*/*.synctex.gz
+/docs/latex_*/main.pdf
+/docs/*_LATEX_PROJECT.zip
+
+# Superseded wiring guide editions
+/docs/latex_hardware_guide/
+/docs/NUCLEO_F446RE_WIRING_AND_FLASH_GUIDE_EN*.pdf

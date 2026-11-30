@@ -1,0 +1,196 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=17mm,headheight=15pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage{graphicx,pdflscape,booktabs,longtable,tabularx,array}
+\usepackage[table]{xcolor}
+\usepackage{enumitem,fancyhdr,hyperref}
+\definecolor{navy}{HTML}{203955}
+\definecolor{teal}{HTML}{167D82}
+\definecolor{pale}{HTML}{EDF4F5}
+\definecolor{muted}{HTML}{526579}
+\hypersetup{colorlinks=true,linkcolor=teal,urlcolor=teal,pdftitle={NUCLEO-F446RE Wiring and Flash Guide},pdfauthor={Emergence MDN}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\color{muted}NUCLEO-F446RE | 3 DRI0041 | 6 FIT0185}
+\fancyhead[R]{\small\color{muted}Wiring and flash guide}
+\fancyfoot[L]{\small\color{muted}1 December 2026 | Direct-wiring revision}
+\fancyfoot[R]{\small\color{muted}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\setlist[itemize]{leftmargin=*,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=*,itemsep=3pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.13}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\boxnote}[1]{\par\smallskip\noindent\fcolorbox{teal}{pale}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{#1}}\par\smallskip}
+\begin{document}
+\begin{center}
+{\Huge\bfseries\color{navy} Wiring and Flash Guide}\\[6pt]
+{\Large Six-Motor Robot-Arm Prototype}\\[6pt]
+{\small NUCLEO-F446RE | three DRI0041 dual drivers | six FIT0185 12 V motors}\\[9pt]
+{\small\color{muted}Physical wire list, power-up checks, CubeIDE 1.17 import, build, ST-LINK download and first controlled move}
+\end{center}
+\vspace{4mm}
+\boxnote{\textbf{Current hardware revision.} Nucleo is powered by its ST-LINK USB Mini-B connector. Three DRI0041 motor-power inputs use external 12 V. Six encoders use a separate regulated 5 V supply. Driver control and encoder A/B are wired directly to Nucleo GPIO: there is no control buffer or encoder level-shifter IC in this revision. The 68-wire list and three drawings in this document describe the same physical assembly.}
+\tableofcontents
+\clearpage
+
+\section{Before wiring}
+\subsection{Parts and information}
+Have the NUCLEO-F446RE, three DRI0041 boards, six FIT0185 motors, a data-capable USB-A-to-Mini-B or USB-C-to-Mini-B cable, a protected motor 12 V supply, a regulated encoder 5 V supply, suitable harnesses and a multimeter. The 12 V supply must be sized for the real simultaneous motor load and start/stall behavior; no current rating is assumed by the wiring diagram. Identify all motor and encoder wires on the actual harness before connection.
+
+The connector notation \code{CN10-28} means \emph{header CN10, contact 28}; it is not an STM32 package pin number. DR1 serves M1/M2, DR2 serves M3/M4 and DR3 serves M5/M6. Each of the three landscape sheets shows a view of the \emph{same} Nucleo board. A line with a wire ID represents one physical conductor; crossing lines without endpoint dots are not joins.
+
+\subsection{Power domains and reference}
+\noindent\begin{tabularx}{\linewidth}{@{}p{3.6cm}X X@{}}\toprule
+Circuit & Positive or signal source & Return / constraint \\ \midrule
+Nucleo & PC USB through on-board ST-LINK CN1 & USB powers the Nucleo, not motor windings. \\
+DR1--DR3 motor stage & External +12 V to each driver \code{9-24V+} & Each \code{PGND} returns to the 12 V supply harness. \\
+DR1--DR3 logic reference & Nucleo 3.3 V or IOREF to each driver \code{+5V/REF} & Each logic GND goes to Nucleo GND. \\
+Six Hall encoders & External regulated +5 V to each encoder power lead & Encoder GND to external 5 V negative. \\
+Shared signal reference & Nucleo GND to external 5 V negative & Bond external 5 V and 12 V negatives once if not already common. \\
+\bottomrule\end{tabularx}\par\medskip
+
+The DRI0041 pin labelled \code{+5V} is its \emph{logic-reference input}, and DFRobot permits a 3.3 V controller reference. In this direct 3.3 V GPIO scheme, feed it from Nucleo 3.3 V/IOREF, never from motor 12 V or encoder 5 V. The encoder supply may be separate, but its negative must share the STM32 signal reference so encoder A/B voltages have a defined meaning at the inputs. Do not send motor return current through Nucleo GND.\cite{dri,driverref}
+
+\boxnote{\textbf{Direct-connection validation is still required.} DRI0041 documents a 3.0 V minimum HIGH and 3--11 mA control current per input. Measure actual HIGH/LOW levels and GPIO loading with one driver before operating all 18 control inputs. The STM32 encoder pins selected here are used as FT/FTf digital alternate-function inputs with no internal pulls; verify the actual 5 V A/B waveform and powered-device conditions. If a motor variant has open-collector A/B without pull-ups, this direct connection cannot produce a valid HIGH by itself.\cite{dri,stm32ds}}
+
+\section{Wire the system with every supply OFF}
+\begin{enumerate}
+\item \textbf{Locate headers and leave supplies disconnected.} Find ST-LINK CN1, Arduino CN5/CN6 and ST Morpho CN7/CN10. Confirm pin-1 orientation. Preserve PA13/PA14 for SWD and PA2/PA3 for the ST-LINK virtual COM port.
+\item \textbf{Prepare the power harness.} Make protected 12 V branches for all three drivers and a regulated 5 V branch for all six encoder power wires. Use conductors and connectors rated for their circuit. Do not distribute motor current through a solderless breadboard, Nucleo header or USB lead.
+\item \textbf{Wire DR1, M1 and M2.} Follow sheet 1 and wires W001--W022. Connect PB14 to ENA, PC0/PC1 to IN1/IN2, PB15 to ENB and PC2/PC3 to IN3/IN4. Connect OUT1/OUT2 to M1 motor leads and OUT3/OUT4 to M2. Add the driver 12 V, PGND, REF and logic GND wires, then each encoder A/B, +5 V and GND.
+\item \textbf{Wire DR2, M3 and M4.} Follow sheet 2 and W023--W044. Use PB8/PC4/PC5 for M3 and PB9/PC10/PC11 for M4. Keep each encoder pair with its own motor.
+\item \textbf{Wire DR3, M5 and M6.} Follow sheet 3 and W045--W066. Use PA6/PC12/PD2 for M5 and PA7/PB0/PB1 for M6. The DR3 REF wire uses Nucleo IOREF at CN7-12, which is 3.3 V on this board.
+\item \textbf{Finish shared returns.} W067 connects Nucleo GND CN7-20 to external 5 V negative. W068 bonds external 5 V negative to 12 V negative if the supplies/harness have no existing bond. W068 is omitted as a new wire if those negatives already share a reference. Keep the 12 V motor return on its own power wiring.
+\item \textbf{Inspect and meter.} With all supplies still off, check the 12 V positive is not shorted to any 3.3 V/5 V/logic input, verify no reversed driver power terminals, and verify each encoder power pair. Check that motor output black leads go to OUT2/OUT4, not to PGND. Confirm actual color labels on the motor harness.
+\end{enumerate}
+
+\subsection{Compact MCU-to-driver/encoder pin map}
+\small
+\noindent\begin{tabularx}{\linewidth}{@{}p{0.9cm}p{1.25cm}p{3.1cm}p{4.9cm}X@{}}\toprule
+Motor & Driver & PWM to ENA/ENB & Direction GPIOs to IN pair & Encoder A/B to Nucleo \\ \midrule
+M1 & DR1/A & PB14, CN10-28 & PC0, CN7-38 / PC1, CN7-36 & PA15, CN7-17 / PB3, CN10-31 \\
+M2 & DR1/B & PB15, CN10-26 & PC2, CN7-35 / PC3, CN7-37 & PB4, CN10-27 / PB5, CN10-29 \\
+M3 & DR2/A & PB8, CN10-3 & PC4, CN10-34 / PC5, CN10-6 & PB6, CN10-17 / PB7, CN7-21 \\
+M4 & DR2/B & PB9, CN10-5 & PC10, CN7-1 / PC11, CN7-2 & PA0, CN7-28 / PA1, CN7-30 \\
+M5 & DR3/A & PA6, CN10-13 & PC12, CN7-3 / PD2, CN7-4 & PA8, CN10-23 / PA9, CN10-21 \\
+M6 & DR3/B & PA7, CN10-15 & PB0, CN7-34 / PB1, CN10-24 & PC6, CN10-4 / PC7, CN10-19 \\
+\bottomrule\end{tabularx}\par\medskip
+\normalsize
+
+\noindent\begin{tabularx}{\linewidth}{@{}p{1.3cm}X X X@{}}\toprule
+Driver & REF from Nucleo & Logic GND from Nucleo & 12 V motor supply pair \\ \midrule
+DR1 & 3V3 CN6-4, W014 & GND CN6-6, W013 & W011 / W012 \\
+DR2 & 3V3 CN7-16, W036 & GND CN6-7, W035 & W033 / W034 \\
+DR3 & IOREF CN7-12, W058 & GND CN5-7, W057 & W055 / W056 \\
+\bottomrule\end{tabularx}\par\medskip
+
+Motor red/black leads are drawn to OUT1/OUT2 or OUT3/OUT4 respectively. The current wire list labels encoder yellow=A, white=B, blue=+5 V and green=GND. Treat these as the project harness convention and verify the purchased unit before crimping. The appendix provides all 68 endpoints.
+
+\subsection{Pre-power sign-off}
+Record these checks before the first USB or external-supply connection. A failed check means the relevant supply stays off until the wiring is corrected.
+\par\medskip
+\noindent\begin{tabularx}{\linewidth}{@{}p{6.0cm}X p{2.0cm}@{}}\toprule
+Check & Acceptance & Initials \\ \midrule
+12 V branch polarity at DR1--DR3 & Positive at each \code{9-24V+}; return at \code{PGND} & \\[4pt]
+Logic reference at DR1--DR3 & REF wired only to Nucleo 3.3 V/IOREF & \\[4pt]
+Encoder supply at M1--M6 & Blue to regulated +5 V; green to 5 V negative & \\[4pt]
+Ground-reference bond & Nucleo to 5 V negative; 5 V to 12 V negative once & \\[4pt]
+Motor output pairs & Each red/black pair reaches its assigned OUT pair & \\[4pt]
+Signal pairs and shorts & A/B match the correct motor; no shorts across rails & \\[4pt]
+\bottomrule\end{tabularx}\par\medskip
+
+\clearpage
+\begin{landscape}\thispagestyle{plain}
+\section*{Wiring sheet 1 of 3: DR1, M1 and M2}\label{fig:dr1}
+\noindent\includegraphics[width=\linewidth,height=0.87\textheight,keepaspectratio]{images/day_driver_1.png}
+\par\small W001--W022 plus W067--W068. Each colored line is one conductor; an unmarked crossing is not a junction.
+\end{landscape}
+\clearpage
+\begin{landscape}\thispagestyle{plain}
+\section*{Wiring sheet 2 of 3: DR2, M3 and M4}\label{fig:dr2}
+\noindent\includegraphics[width=\linewidth,height=0.87\textheight,keepaspectratio]{images/day_driver_2.png}
+\par\small W023--W044. This is the same Nucleo as shown on sheets 1 and 3.
+\end{landscape}
+\clearpage
+\begin{landscape}\thispagestyle{plain}
+\section*{Wiring sheet 3 of 3: DR3, M5 and M6}\label{fig:dr3}
+\noindent\includegraphics[width=\linewidth,height=0.87\textheight,keepaspectratio]{images/day_driver_3.png}
+\par\small W045--W066. Repeated external power labels name the same supply rails.
+\end{landscape}
+\clearpage
+
+\section{Power-up order and first electrical checks}
+\begin{enumerate}
+\item Keep external 12 V and encoder 5 V \textbf{OFF}. Connect a data-capable USB Mini-B cable to Nucleo ST-LINK CN1 and the PC. Leave JP5 at the USB/U5V selection and JP1 off for normal enumerated PC use; keep the factory ST-LINK-to-target CN2 jumpers and JP6 fitted. ST specifies a 300 mA maximum for the USB-powered Nucleo plus attached loads in this arrangement, not 300 mA free for peripherals.\cite{um1724}
+\item Verify Nucleo power and ST-LINK enumeration. If a firmware image is already present, allow it to initialize with external supplies still off. Its default angle demo waits 15 seconds of CPU run time; do not enable motor power unless the intended joint can safely move.
+\item Measure each driver REF relative to its logic GND: expect approximately 3.3 V. If REF is 5 V or 12 V, disconnect and correct the wiring. Measure the regulated encoder rail before connecting or enabling it.
+\item Turn on encoder 5 V. Measure blue-to-green at each encoder and the A/B levels relative to the common ground. Verify counts change on the intended timer when its shaft is moved gently with motor power off.
+\item Turn on protected motor 12 V only after the arm is supported and a single unloaded or isolated motor is ready. Check GPIO input levels/current with one driver before connecting all direct-control inputs. Watch for unexpected motion at startup.
+\item For shutdown, turn motor \textbf{12 V OFF}, then encoder \textbf{5 V OFF}, then halt/reset/flash/disconnect the Nucleo or change wires. Because encoder A/B connect directly, do not leave a live external 5 V encoder driving an unpowered or reset-time STM32 input.
+\end{enumerate}
+\boxnote{\textbf{Debugging rule.} A CPU breakpoint is not a motor-power disconnect. Hardware timers and bridges may retain their last electrical state while software is halted. Remove 12 V before setting breakpoints or single-stepping.}
+
+\section{Open and build the existing project in CubeIDE 1.17}
+The firmware folder is \path|D:\MASTER\MDN\Emergence\embedded_stm32|. It already contains \code{.project} and \code{.cproject}; it is a managed CubeIDE C project. There is no \code{.ioc}; GPIO, clock and timer setup are in source and should not be overwritten by CubeMX code generation.
+\begin{enumerate}
+\item Open STM32CubeIDE 1.17. Choose \path|D:\MASTER\MDN\Emergence\cubeide_workspace| if the prepared workspace exists, or any \emph{different} workspace folder. The workspace cannot be the source project folder.
+\item If \code{embedded_stm32} already appears in Project Explorer, open it and skip import. Otherwise choose \textbf{File > Import > General > Existing Projects into Workspace > Next}.
+\item Set \textbf{Select root directory} to \path|D:\MASTER\MDN\Emergence\embedded_stm32|, the directory containing \code{.project}. Tick \code{embedded_stm32}, leave \textbf{Copy projects into workspace} unchecked and click \textbf{Finish}.
+\item If Project Explorer is hidden, select \textbf{Window > Show View > Project Explorer}. Expand \code{Core/Src}, \code{Core/Inc} and \code{Drivers}. Set \textbf{Build Configurations > Set Active > Debug} from the project context menu.
+\item Select \textbf{Project > Build Project} or the hammer icon. Inspect the Console/Problems view and confirm zero build errors. The expected Debug output is \path|Debug\embedded_stm32.elf|; HEX and BIN are also generated by the project settings. Release can be built separately.
+\end{enumerate}
+If the import reports \emph{overlaps the workspace location}, restart the IDE with a separate workspace and repeat. If a project entry already exists, use it rather than importing a duplicate. Refresh with F5 if a source file is not shown.
+
+\section{Flash the Nucleo and run the source-configured demo}
+\subsection{Method A: CubeIDE Debug download}
+\begin{enumerate}
+\item Turn external 12 V and 5 V \textbf{OFF}; keep the Nucleo USB connected. Build the Debug configuration.
+\item Select \textbf{Run > Debug Configurations... > STM32 C/C++ Application}. Create or select a configuration targeting \path|Debug\embedded_stm32.elf|. Set the debugger to the on-board \textbf{ST-LINK} and \textbf{SWD} interface. No extra SWD cable is needed while the CN2 jumpers are fitted.\cite{um1724,cubeide}
+\item Select \textbf{Apply > Debug}. Confirm the ST-LINK connects and the ELF downloads to the STM32F446RE. If the debugger pauses at \code{main()}, press \textbf{Resume (F8)}. The configured 15-second delay begins while the CPU runs.
+\item Turn encoder 5 V on, then motor 12 V on before the delay expires, only after the power checks above. The sequence runs once. Turn off 12 V before halting at a breakpoint or terminating a debug session.
+\end{enumerate}
+
+\subsection{Method B: STM32CubeProgrammer with HEX}
+\begin{enumerate}
+\item With external 12 V and 5 V off, open STM32CubeProgrammer. Select ST-LINK/SWD, connect, and verify the target device before writing.
+\item Open \path|Debug\embedded_stm32.hex| and use Download/Start Programming, then Verify if available. HEX carries the flash address; a raw BIN needs start address \code{0x08000000}.\cite{cubeprog}
+\item Disconnect the programmer and start/reset the MCU with external supplies off. Enable encoder 5 V, then motor 12 V within the configured run-time delay.
+\end{enumerate}
+
+\subsection{Change angles and duty in source}
+Open \path|Core/Inc/position_demo.h|. The array \code{position_demo_steps} currently contains M1 $+10^\circ$ and M1 $-10^\circ$, each with maximum 25\% and minimum 12\% duty. Each row has four fields: motor ID (1--6), signed relative gearbox-output degrees, maximum duty percentage and near-target minimum duty percentage. A row with \code{{1, 30, 80, 5}} is accepted; \code{{1, 30, 100, 0}} is rejected, and the entire demo will not start. Both duty values must be 5--80\%, with minimum no greater than maximum. Minimum duty is a requested near-target level, not a constant PWM floor; the output starts and stops at zero.
+
+The current 15-degree slow window means the default 10-degree steps request 12\% from the beginning. M1's initial encoder calibration \code{{2096, 1}} is a nominal/assumed example, not a measured value for this motor. M2--M6 are uncalibrated in source and must be measured and configured before they can be used in the demo. Save, build and re-flash after changing values. A reset alone replays the old flashed image. The move is relative to the gearbox output shaft and does not establish an absolute robot-joint angle.
+
+\section{Troubleshooting and commissioning limits}
+\noindent\begin{tabularx}{\linewidth}{@{}p{4.1cm}X@{}}\toprule
+Symptom & Check \\ \midrule
+Project not visible / import error & Workspace separate from project; root contains \code{.project}; project may already be imported. \\
+ST-LINK not detected & Data-capable Mini-B cable and CN1, USB enumeration, CN2 jumpers, JP5 USB/U5V, JP6, no competing programmer session. \\
+Build succeeds but no motion & 15-second start timing, valid demo rows and calibration, no fault, 12 V at all drivers, 3.3 V REF, shared reference, EN and IN wiring. \\
+Encoder count does not change & External 5 V, common ground, A/B wire assignment, timer pin map, actual output waveform/pull-up requirement. \\
+Auto-start blocked & All six stopped and fault-free, every referenced motor calibrated, signed angle within $\pm360^\circ$, duty 5--80\% with min $\leq$ max. \\
+\code{encoder_direction} & Turn 12 V off; verify motor direction and the configured encoder sign before clearing the fault. \\
+\code{no_encoder_motion} / \code{position_timeout} & Turn 12 V off; check motor/gearbox load, wiring, encoder pulses, duty and power supply. \\
+Motion at breakpoint & Remove 12 V; a halted CPU is not a guaranteed safe output state. \\
+\bottomrule\end{tabularx}\par\medskip
+
+This prototype has no homing, physical joint-limit sensing, current measurement, gravity compensation or hardware emergency-stop interlock. Its electrical brake command is not a load-holding brake. Support the arm mechanically. The source build has been checked previously; this document does not claim that the assembled hardware has been flashed or electrically validated by its author.
+
+\addcontentsline{toc}{section}{References}
+\begin{thebibliography}{9}\footnotesize\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+\bibitem{um1724} STMicroelectronics, \emph{UM1724 STM32 Nucleo-64 boards (MB1136)}: \url{https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf}.
+\bibitem{stm32ds} STMicroelectronics, \emph{STM32F446xC/E datasheet}: \url{https://www.st.com/resource/en/datasheet/stm32f446re.pdf}.
+\bibitem{dri} DFRobot, \emph{DRI0041 2x7A DC Motor Driver specifications}: \url{https://wiki.dfrobot.com/dri0041}.
+\bibitem{driverref} DFRobot, \emph{DRI0041 control method/reference}: \url{https://wiki.dfrobot.com/dri0041/docs/18957}.
+\bibitem{cubeide} STMicroelectronics, \emph{UM2609 STM32CubeIDE user manual}: \url{https://www.st.com/resource/en/user_manual/um2609-stm32cubeide-user-manual-stmicroelectronics.pdf}.
+\bibitem{cubeprog} STMicroelectronics, \emph{STM32CubeProgrammer documentation}: \url{https://dev.st.com/stm32cube-docs/prog/latest/en/index.html}.
+\end{thebibliography}
+
+\clearpage\appendix
+\section{Complete physical wire list: W001--W068}
+The table is generated from \code{wiring_68_wires_en.csv}. Repeated \code{PS12} and \code{PS5} names refer to shared external supply nodes, not separate power modules. W068 is omitted as a new conductor only when the two supply negatives are already bonded.
+\scriptsize\renewcommand{\arraystretch}{1.0}
+\input{wires.tex}
+\end{document}

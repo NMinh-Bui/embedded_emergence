@@ -1,0 +1,238 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=17mm,headheight=15pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage{graphicx,booktabs,longtable,tabularx,array}
+\usepackage[table]{xcolor}
+\usepackage{enumitem,fancyhdr,hyperref,listings,tikz,needspace}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{navy}{HTML}{203955}
+\definecolor{teal}{HTML}{167D82}
+\definecolor{pale}{HTML}{EDF4F5}
+\definecolor{muted}{HTML}{526579}
+\hypersetup{colorlinks=true,linkcolor=teal,urlcolor=teal,pdftitle={Six-Motor Firmware Software Architecture},pdfauthor={Emergence MDN}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\color{muted}NUCLEO-F446RE six-motor firmware}
+\fancyhead[R]{\small\color{muted}Software architecture}
+\fancyfoot[L]{\small\color{muted}1 December 2026 | Source-based review}
+\fancyfoot[R]{\small\color{muted}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\setlist[itemize]{leftmargin=*,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=*,itemsep=3pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.13}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\boxnote}[1]{\par\smallskip\noindent\fcolorbox{teal}{pale}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{#1}}\par\smallskip}
+\lstset{basicstyle=\ttfamily\small,frame=single,framesep=5pt,breaklines=true,showstringspaces=false,backgroundcolor=\color{pale}}
+\begin{document}
+\begin{center}
+{\Huge\bfseries\color{navy} Software Architecture}\\[6pt]
+{\Large Six-Motor STM32F446RE Controller}\\[6pt]
+{\small NUCLEO-F446RE | 3 DRI0041 drivers | 6 FIT0185 motors with quadrature encoders}\\[9pt]
+{\small\color{muted}Architecture, configuration, execution flow, control behavior, fault handling and complete project-owned function reference}
+\end{center}
+\vspace{4mm}
+\boxnote{\textbf{Document scope.} This describes the source currently in \code{embedded_stm32/Core} as inspected on 1 December 2026. It covers all functions implemented by this project in \code{main.c}, \code{app.c}, \code{motor_hw.c} and \code{syscalls.c}; ST HAL/CMSIS library internals are dependencies, not re-documented APIs. It is a source review, not a claim that the connected robot arm has passed hardware validation.}
+\tableofcontents
+\clearpage
+
+\section{System at a glance}
+The program runs without an RTOS. The main loop calls \code{App_Poll()} continuously and refreshes the independent watchdog. USART2 receive interrupts place bytes in a ring buffer; the foreground loop parses commands. Timer hardware generates six PWM outputs and counts six quadrature encoders. The normal use path is a source-configured sequence of relative output-shaft angle moves that starts once, 15 seconds after the CPU begins running. Serial control is optional.
+
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=8mm and 9mm, every node/.style={font=\small}, block/.style={draw=navy,rounded corners=2pt,fill=pale,align=center,minimum width=40mm,minimum height=12mm}, ext/.style={draw=teal,rounded corners=2pt,align=center,minimum width=37mm,minimum height=12mm}]
+\node[ext] (src) {\code{position_demo.h}\\source configuration};
+\node[block,right=of src] (app) {\code{app.c}\\control, state, faults};
+\node[block,right=of app] (hw) {\code{motor_hw.c}\\pin table and GPIO};
+\node[ext,below=of src] (uart) {USART2 / ST-LINK VCP\\optional commands};
+\node[block,below=of app] (main) {\code{main.c}\\clock, timers, ISR, loop};
+\node[ext,below=of hw] (plant) {3 drivers + 6 motors\\encoder A/B feedback};
+\draw[->,thick] (src)--(app); \draw[->,thick] (uart)--(app); \draw[->,thick] (main)--(app);
+\draw[->,thick] (app)--(hw); \draw[->,thick] (hw)--(plant);
+\draw[->,thick] (plant.west) -- (main.east);
+\end{tikzpicture}
+\end{center}
+
+\subsection{Source and build ownership}
+
+\noindent\begin{tabularx}{\linewidth}{@{}p{4.1cm}X@{}}\toprule
+Path & Responsibility \\ \midrule
+\path|Core/Inc/position_demo.h| & Editable demo rows, encoder calibration, duty, angle, timing and auto-run constants. \\
+\path|Core/Inc/motor_hw.h| & Motor count, timer constants, hardware types and public board interface. \\
+\path|Core/Src/motor_hw.c| & Single six-entry pin/timer/channel table and GPIO initialization. \\
+\path|Core/Src/main.c| & System clock, peripheral handles, timer/UART setup, watchdog, interrupts and top-level loop. \\
+\path|Core/Src/app.c| & Motor state, command parser, encoder sampling, speed PI, angle sequence, PWM ramp and faults. \\
+\path|Core/Src/syscalls.c| & Minimal newlib syscall stubs and heap boundary. \\
+\path|Core/Src/startup_stm32f446xx.s|, \path|system_stm32f4xx.c| & Reset vector and ST CMSIS system initialization. \\
+\code{Drivers/}, \code{STM32F446RE_FLASH.ld} & Bundled ST HAL/CMSIS and memory layout. \\
+\code{.project}, \code{.cproject}, \code{build.ps1} & CubeIDE 1.17 managed build and optional PowerShell ARM-GCC build. \\
+\bottomrule\end{tabularx}\par\medskip
+
+\section{Boot sequence and timing}
+On reset, the startup file initializes memory and calls ST's \code{SystemInit()} before \code{main()}. The application sequence is:
+\begin{enumerate}
+\item \code{HAL_Init()} establishes the HAL tick; \code{SystemClock_Config()} chooses HSI at 16 MHz with PLL off and APB divisors of 1.
+\item \code{Board_InitMotorGPIO()} preloads direction outputs LOW, then configures direction, PWM alternate-function and encoder alternate-function pins. Encoder inputs have \code{GPIO_NOPULL}.
+\item \code{Timers_Init()} initializes six encoder timers and five PWM timer instances. \code{USART2_Init()} sets PA2/PA3 to 115200 baud, 8N1, interrupt-driven receive.
+\item The independent watchdog is initialized with prescaler 64 and reload 999. Its exact real-time interval depends on the LSI oscillator; the foreground loop refreshes it.
+\item \code{App_Init()} loads source calibration, stops all outputs, starts timer channels, arms UART receive and optionally arms the delayed demo.
+\item Forever: \code{App_Poll()} processes commands, samples feedback, advances moves and faults, ramps PWM and emits status; \code{HAL_IWDG_Refresh()} follows each poll.
+\end{enumerate}
+
+\noindent\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{2.7cm}X@{}}\toprule
+Activity & Period / threshold & Implementation \\ \midrule
+Encoder sample and control & 100 ms & Read counters, unwrap delta, update RPM and angle/speed state. \\
+PWM request ramp & 20 ms nominal & Step is elapsed-ms $\times 0.1$ duty points, capped at 10 points per update. \\
+Serial status output & 100 ms & At most one motor status line per poll interval. \\
+Automatic demo start & 15,000 ms & Runs once after CPU run time if enabled and preconditions pass. \\
+Pause between demo rows & 500 ms & Sequencer waits after a completed row. \\
+Non-position command timeout & 10,000 ms & Refreshed by \code{K}; fault latches on expiry. \\
+Position move timeout & 15,000 ms & Applies to each active angle move. \\
+Position no-feedback timeout & 1,000 ms & With applied duty at least 5\% and zero encoder delta. \\
+Reversal brake check & 300--2,000 ms & Minimum delay plus three still samples; fault after 2 s. \\
+\bottomrule\end{tabularx}\par\medskip
+
+\section{Hardware mapping and data model}
+\code{motor_hw[MOTOR_COUNT]} is the one source of truth for PWM timer/channel, encoder timer/counter width, direction GPIOs and alternate-function pins. Motor index in C is 0--5; displayed motor ID is 1--6. The hardware configuration matches the project's 68-wire direct-connection manifest.
+
+\noindent\begin{tabularx}{\linewidth}{@{}p{0.8cm}p{1.5cm}p{2.4cm}p{2.5cm}p{2.5cm}X@{}}\toprule
+ID & Driver & PWM & IN GPIOs & Encoder A/B & Encoder timer \\ \midrule
+M1 & DR1/A & PB14 / TIM12 CH1 & PC0 / PC1 & PA15 / PB3 & TIM2, 32-bit \\
+M2 & DR1/B & PB15 / TIM12 CH2 & PC2 / PC3 & PB4 / PB5 & TIM3, 16-bit \\
+M3 & DR2/A & PB8 / TIM10 CH1 & PC4 / PC5 & PB6 / PB7 & TIM4, 16-bit \\
+M4 & DR2/B & PB9 / TIM11 CH1 & PC10 / PC11 & PA0 / PA1 & TIM5, 32-bit \\
+M5 & DR3/A & PA6 / TIM13 CH1 & PC12 / PD2 & PA8 / PA9 & TIM1, 16-bit \\
+M6 & DR3/B & PA7 / TIM14 CH1 & PB0 / PB1 & PC6 / PC7 & TIM8, 16-bit \\
+\bottomrule\end{tabularx}\par\medskip
+
+The clock gives each PWM timer 16 MHz. Prescaler is 0, auto-reload is 1599, so PWM frequency is $16\,\mathrm{MHz}/1600=10\,\mathrm{kHz}$. Quadrature timers use TI1+TI2, rising polarity, both input filters set to 6. \code{counter_delta()} handles signed wraparound for 16- and 32-bit counters.
+
+\subsection{Per-motor state}
+Each \code{MotorState} stores the last hardware counter, a signed 64-bit accumulated position and target, measured RPM, actual/requested duty, speed setpoint and PI integral. It also stores counts per output-shaft revolution, encoder sign and calibration-valid flags; direction/reversal and mode fields; move completion; fault text; and timeout timestamps. The six states are independent during ordinary control. A fault from one motor deliberately stops and latches all six.
+
+\subsection{Source-configured demo}
+The \code{position_demo_steps[]} rows are \code{{motor_id, degrees, max_duty_percent, min_duty_percent}}. Current defaults are \code{{1, 10, 25, 12}} and \code{{1, -10, 25, 12}}. They are relative to the gearbox output shaft, not absolute robot-joint positions. The current initial calibration is M1 \code{{2096, +1}} and M2--M6 \code{{0, 0}}. The M1 values are unverified assumptions for the installed motor; motors with zero calibration cannot start an angle move. Serial \code{C} and \code{E} calibration changes are RAM-only.
+
+\boxnote{\textbf{Configuration boundary.} Each nonzero angle must be within $\pm360^\circ$. Both per-row duty values must be 5--80\%, with minimum no greater than maximum. The entire demo is validated before its first step. \code{{1, 30, 100, 0}} blocks the whole sequence. \code{POSITION_AUTO_RUN=0} disables automatic start; \code{P} can start the sequence later.}
+
+\section{Control behavior}
+\subsection{Direction and stop}
+\code{set_direction()} drives IN1 HIGH/IN2 LOW for positive motion, or IN1 LOW/IN2 HIGH for negative motion. \code{pins_brake()} sets PWM compare to zero and both direction pins LOW. A requested direction change first enters a stopped/braking phase; at least 300 ms and three nearly-still 100 ms samples are required before applying the new direction. If stillness is not reached after 2 s, \code{shaft_not_stopped} trips the global fault. An electrical brake command is not a guaranteed gravity-holding mechanism.
+
+\subsection{PWM and duty mode}
+The application clamps requested duty to 0--80\%. \code{write_output()} makes outputs below 5\% equal to zero; otherwise the compare value is the duty percentage times 1600/100. The ramp updates actual duty toward requested duty in bounded steps. Serial \code{D n v} accepts 0 to stop or signed 5--80 for drive; the sign selects direction. This is open-loop PWM and does not regulate torque or electrical power.
+
+\subsection{Speed mode}
+Serial \code{R n v} accepts $-60$ to $+60$ RPM (zero stops), only after counts-per-revolution and encoder sign are calibrated. Every sample, \code{sample_motor()} computes
+\[
+\mathrm{RPM}=\frac{\Delta\mathrm{counts}\cdot\mathrm{encoder\_sign}\cdot60000}{\mathrm{counts\_per\_rev}\cdot\Delta t_{\mathrm{ms}}}.
+\]
+It applies a PI controller with \code{KP=0.60}, \code{KI=0.60}, integral/output clamped to 0--80\%, and anti-windup conditions in code. If the measured direction contradicts the command, or feedback disappears while output is at least 20\%, the global fault is latched. Gains are project defaults and are not tuned for a loaded arm.
+
+\subsection{Relative angle mode}
+\code{start_position_move()} converts signed degrees to rounded counts, then adds the signed increment to the current accumulated position. \code{sample_motor()} checks remaining counts and finishes within the default 2-degree tolerance. While farther than the 15-degree slow window, it requests the row's maximum duty; within the window it requests the minimum. PWM still starts at zero and returns to zero on completion. The default $10^\circ$ rows begin inside the $15^\circ$ window, so they request 12\% throughout rather than 25\%. Position mode is a two-level duty controller, not a position PID or trajectory planner.
+
+\section{Commands, faults and observability}
+USART2 via the on-board ST-LINK virtual COM port is optional for the source-configured demo. It is configured 115200, 8N1. The receive interrupt inserts bytes into a 256-byte ring; \code{App_Poll()} assembles lines of at most 63 characters. The single character \code{S} or \code{s} is acted on immediately, even before a newline. Any complete manual command cancels a pending automatic start.
+
+\noindent\begin{tabularx}{\linewidth}{@{}p{2.5cm}X@{}}\toprule
+Command & Current behavior \\ \midrule
+\code{D n v} & Direct signed duty $v=\pm5\ldots80$; zero stops motor $n$. \\
+\code{R n v} & Signed RPM target $-60\ldots60$; calibrated encoder required; zero stops. \\
+\code{A n deg} & Relative angle move using serial defaults 25\%/12\%, not row-specific demo duty. \\
+\code{P} & Start the source-configured sequence if all motors are stopped, fault-free and all referenced motors calibrated. \\
+\code{S} & Immediate global stop and cancellation of the pending/running sequence. \\
+\code{C n cpr}, \code{E n sign} & RAM-only calibration while stopped; CPR 100--20,000, sign $\pm1$. \\
+\code{Z n} & Zero raw accumulated count while stopped; does not establish a mechanical home. \\
+\code{K}, \code{K n} & Refresh all or one non-position command timeout. \\
+\code{?}, \code{? n} & Request all or one status line. \\
+\code{X} & Clear latched faults and leave every motor stopped. Correct the physical cause first. \\
+\bottomrule\end{tabularx}\par\medskip
+
+\Needspace{10\baselineskip}
+\subsection*{Fault reasons and response}
+Latched reasons are grouped by cause:
+\begin{itemize}
+\item Serial and command handling: \code{uart_rx}, \code{command_too_long}, \code{command_timeout}.
+\item Motion and feedback: \code{position_timeout}, \code{shaft_not_stopped}, \code{encoder_direction}, \code{no_encoder_motion}, \code{demo_start_failed}.
+\end{itemize}
+\code{trip()} records the source motor ID; \code{trip_all()} records a system-level source. Both stop all six and keep a fault string until \code{X}. \code{Error_Handler()} is a separate fatal path that calls \code{Board_OutputsOff()} and loops with interrupts disabled. A halted CPU can leave peripheral output states active, so remove motor 12 V before breakpoints.
+
+\section{Complete project-owned function reference}
+The tables below cover the callable functions defined in project source files. A \emph{static} function is private to its C file. HAL macros and vendor HAL functions called by these routines remain ST library dependencies. The startup assembly vector and vendor CMSIS \code{SystemInit()} / \code{SystemCoreClockUpdate()} are described after the tables.
+\small
+\begin{longtable}{@{}p{4.4cm}p{1.8cm}p{9.3cm}@{}}\toprule Function & File & Role \\ \midrule\endfirsthead
+\toprule Function & File & Role \\ \midrule\endhead
+\bottomrule\endlastfoot
+\code{check} & main.c & Private HAL return-code gate; enters \code{Error_Handler()} on failure. \\
+\code{SystemClock_Config} & main.c & Selects HSI 16 MHz, PLL off and AHB/APB divide-by-1. \\
+\code{enc_init} & main.c & Configures one quadrature timer in TI12 mode with filter 6. \\
+\code{pwm_init} & main.c & Initializes one PWM timer, one or two channels, zero initial pulse. \\
+\code{Timers_Init} & main.c & Enables clocks and initializes six encoder and five PWM timer instances. \\
+\code{USART2_Init} & main.c & Configures USART2 and enables its IRQ. \\
+\code{main} & main.c & Performs boot sequence, polls application and refreshes IWDG forever. \\
+\code{SysTick_Handler} & main.c & Advances HAL millisecond tick. \\
+\code{USART2_IRQHandler} & main.c & Dispatches serial interrupt to HAL. \\
+\code{HardFault_Handler} & main.c & Routes hard fault to fatal handler. \\
+\code{MemManage_Handler} & main.c & Routes memory management fault to fatal handler. \\
+\code{BusFault_Handler} & main.c & Routes bus fault to fatal handler. \\
+\code{UsageFault_Handler} & main.c & Routes usage fault to fatal handler. \\
+\code{Error_Handler} & main.c & Clears direction/PWM outputs, disables IRQs and loops. \\
+\code{alternate_pin} & \code{motor_hw.c} & Private helper for alternate-function GPIO configuration. \\
+\code{Board_InitMotorGPIO} & \code{motor_hw.c} & Initializes all 30 motor GPIO roles plus PA2/PA3 serial pins. \\
+\code{Board_OutputsOff} & \code{motor_hw.c} & Sets direction outputs LOW and all PWM compare registers to zero. \\
+\end{longtable}
+\begin{longtable}{@{}p{4.4cm}p{1.8cm}p{9.3cm}@{}}\toprule Function & File & Role \\ \midrule\endfirsthead
+\toprule Function & File & Role \\ \midrule\endhead
+\bottomrule\endlastfoot
+\code{bound} & app.c & Private float clamp helper. \\
+\code{sign_of} & app.c & Returns -1, 0 or +1 from a signed float. \\
+\code{send_text} & app.c & Sends a bounded-time USART2 text message. \\
+\code{write_output} & app.c & Converts percentage to PWM compare ticks; below 5\% becomes zero. \\
+\code{pins_brake} & app.c & Sets PWM zero and both driver direction pins LOW. \\
+\code{stop} & app.c & Stops one motor and resets its active-control state. \\
+\code{stop_all} & app.c & Cancels automatic/demo operation and stops all six. \\
+\code{trip_all} & app.c & Globally stops and latches a common fault reason. \\
+\code{trip} & app.c & Globally trips with the triggering motor ID. \\
+\code{set_direction} & app.c & Applies selected IN1/IN2 direction. \\
+\code{status} & app.c & Formats one motor's mode, duty, RPM, counts, calibration and fault. \\
+\code{skip_space} & app.c & Advances the command parser past whitespace. \\
+\code{number} & app.c & Parses a signed decimal argument with overflow check. \\
+\code{valid_position_duty} & app.c & Checks row duty range 5--80\% and min $\leq$ max. \\
+\code{start_position_move} & app.c & Validates and arms one relative angle move. \\
+\code{start_demo} & app.c & Validates all rows/motors and starts the sequencer. \\
+\code{command} & app.c & Parses and executes a complete optional serial command. \\
+\code{HAL_UART_RxCpltCallback} & app.c & Pushes received byte into ring and rearms receive interrupt. \\
+\code{HAL_UART_ErrorCallback} & app.c & Marks UART fault, aborts and re-arms receive. \\
+\code{counter_delta} & app.c & Converts wrapped 16-/32-bit counter difference to signed delta. \\
+\code{App_Init} & app.c & Loads calibration, stops outputs, starts channels and UART receive. \\
+\code{sample_motor} & app.c & Updates position/RPM, braking, position and speed control, stall checks. \\
+\code{App_Poll} & app.c & Foreground command, timeout, sampling, demo, ramp and status scheduler. \\
+\end{longtable}
+\subsection*{Runtime support functions}
+\begin{longtable}{@{}p{4.4cm}p{1.8cm}p{9.3cm}@{}}\toprule Function & File & Role \\ \midrule\endfirsthead
+\toprule Function & File & Role \\ \midrule\endhead
+\bottomrule\endlastfoot
+\code{_sbrk} & \code{syscalls.c} & Bounded heap advance between linker-provided heap markers. \\
+\code{_close}, \code{_fstat}, \code{_isatty} & \code{syscalls.c} & Minimal file-descriptor character-device stubs. \\
+\code{_lseek}, \code{_read}, \code{_write} & \code{syscalls.c} & Return unsupported-operation errors; \code{printf} is not redirected to UART. \\
+\code{_getpid}, \code{_kill}, \code{_exit} & \code{syscalls.c} & Minimal process-control stubs for newlib linkage. \\
+\end{longtable}
+\normalsize
+The ST-provided \code{system_stm32f4xx.c} defines \code{SystemInit()} and \code{SystemCoreClockUpdate()}; the first is called before \code{main()} from reset startup. The startup file also provides weak/default interrupt vectors. HAL dependencies used directly include GPIO, TIM PWM/encoder, UART interrupt/transmit, RCC, IWDG and tick services.
+
+\section{Debugging and limits}
+For a safe source-only demo, change the rows and calibration in \code{Core/Inc/position_demo.h}, build Debug, flash over ST-LINK and resume execution. Watch \code{motors[0]} for M1, including \code{position}, \code{target_count}, \code{duty}, \code{position_max_duty}, \code{position_min_duty}, \code{mode}, \code{fault}, plus global \code{demo_step} and \code{auto_armed}. Keep motor 12 V off before halting the CPU. See the companion wiring/flash guide for power sequencing.
+
+This firmware has no homing, absolute joint reference, end-stop inputs, current/torque sensing, gravity compensation, coordinated multi-axis trajectory, or hardware emergency-stop interlock. Counts-per-revolution, encoder sign, physical direction, load-specific PI response, GPIO input-current budget and supply behavior require measurement on the assembled hardware. \code{S} and faults stop electrical drive but do not prove mechanical holding.
+
+\section*{Source references}
+\addcontentsline{toc}{section}{Source references}
+\begin{itemize}
+\item Project source: \code{Core/Src/main.c}, \code{Core/Src/app.c}, \code{Core/Src/motor_hw.c}, \code{Core/Src/syscalls.c}; headers in \code{Core/Inc/}.
+\item Hardware/wire map: \code{docs/wiring_68_wires_en.csv} and \code{docs/WIRING_DIRECT_CONTROL_EN.md}.
+\item STMicroelectronics, \emph{UM1724 STM32 Nucleo-64 boards}: \url{https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf}.
+\item STMicroelectronics, \emph{STM32F446xC/E datasheet}: \url{https://www.st.com/resource/en/datasheet/stm32f446re.pdf}.
+\item DFRobot, \emph{DRI0041 control reference}: \url{https://wiki.dfrobot.com/dri0041/docs/18957}.
+\end{itemize}
+\end{document}
