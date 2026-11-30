@@ -13,7 +13,7 @@ Power up USB before encoders; turn encoder power off before reset, reflash or US
 English wiring sheets and connection list: [WIRING_DIRECT_CONTROL_EN.md](docs/WIRING_DIRECT_CONTROL_EN.md).
 GPIO initialization and motor control now share one complete pin table in Core/Src/motor_hw.c; the physical pinout is preserved.
 Direct connection of all 18 driver inputs still requires measured GPIO current/logic-level validation before full-system operation. Driver 3.3 V compatibility alone is not a current-budget guarantee.
-Read `docs/huong_dan_6_motor.md` before connecting hardware.
+Read the [six-motor commissioning guide](docs/SIX_MOTOR_COMMISSIONING.md) before connecting hardware.
 
 ### Clone and build on Windows
 
@@ -90,7 +90,7 @@ PWM returns to zero automatically when the move finishes. M1's 2096-count / +1-s
 nominal and must be checked on the installed motor before loading the arm.
 Other motors need their source calibration set before they can be used in the
 sequence. `S` cancels a pending or running sequence; `P` can rerun it manually.
-See [angle control and debug guide](docs/DIEU_KHIEN_GOC_DEBUG.md).
+See the [angle control and debug guide](docs/ANGLE_CONTROL_DEBUG.md).
 See the [wiring and flash guide](docs/WIRING_AND_FLASH_GUIDE_EN.pdf) and [software architecture](docs/SOFTWARE_ARCHITECTURE_EN.pdf). The PDFs cover the hardware setup and controller architecture. For the current dry-run default, follow the README section above. Their editable LaTeX projects are in [latex_wiring_flash_guide](docs/latex_wiring_flash_guide) and [latex_software_architecture](docs/latex_software_architecture).
 
 These relative moves do not provide homing, absolute joint position, joint
@@ -103,7 +103,7 @@ Core/Src and Drivers/HAL/Src are compiled in place. Debug and Release use
 STM32F446RETx, Cortex-M4, FPv4-SP-D16 / hard ABI, and the existing linker script.
 Standard newlib is selected to support the 64-bit encoder count formatter.
 
-Vietnamese opening guide: [docs/CUBEIDE_1_17.md](docs/CUBEIDE_1_17.md).
+See the [CubeIDE 1.17 import and build guide](docs/CUBEIDE_1_17.md).
 
 An import error saying "overlaps the workspace location" means the workspace
 and clone use the same folder. Switch to a separate workspace and import again.
@@ -124,4 +124,4 @@ Debug, Release and build are local generated files and are ignored.
 Source licenses are in LICENSE and Licenses/.
 
 
-Vietnamese step-by-step setup from scratch: [CubeIDE 1.17 + NUCLEO-F446RE](docs/TAO_PROJECT_CUBEIDE_1_17_TU_DAU.md).
+To create a separate CubeMX project, see the [CubeIDE 1.17 setup guide](docs/CUBEIDE_1_17_FROM_SCRATCH.md).

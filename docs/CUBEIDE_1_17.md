@@ -1,52 +1,54 @@
-# Mở embedded_stm32 bằng STM32CubeIDE 1.17
+# Open embedded_stm32 in STM32CubeIDE 1.17
 
-Thư mục project là thư mục bạn vừa clone, nơi có `.project` và `.cproject`.
+The cloned directory contains `.project` and `.cproject`, the Debug and Release
+configurations for the STM32F446RE, and the HAL/CMSIS sources.
 
-Đã có `.project` và `.cproject` để IDE nhận diện, cùng hai cấu hình Debug/Release cho STM32F446RE. Chương trình điều khiển và thư viện hiện có được dùng trực tiếp.
+## Import the project
 
-## Mở workspace và import project
+1. Open STM32CubeIDE and choose a workspace outside the cloned directory. To
+   change an open workspace, choose **File > Switch Workspace > Other**.
+2. Choose **File > Import > General > Existing Projects into Workspace > Next**.
+3. Set **Select root directory** to the folder containing `.project`. Select
+   **embedded_stm32**, leave **Copy projects into workspace** unchecked, and
+   choose **Finish**.
+4. Open **Window > Show View > Project Explorer** if the project pane is hidden.
 
-Mở STM32CubeIDE 1.17 rồi chọn một thư mục workspace riêng, nằm ngoài
-thư mục đã clone. Nếu lỗi `embedded_stm32 overlaps the workspace location`
-xuất hiện, chọn workspace khác qua **File → Switch Workspace → Other…**.
-
-1. Chọn **File → Import… → General → Existing Projects into Workspace → Next**.
-2. Ở **Select root directory**, chọn thư mục đã clone.
-3. Chọn **embedded_stm32**, để **Copy projects into workspace** không được chọn, rồi **Finish**.
-
-Nếu IDE thông báo project đã tồn tại trong workspace, mở project đó trong Project Explorer. Root directory phải là thư mục chứa `.project`, không phải `Core` hoặc `Debug`.
+If CubeIDE says the project already exists, open it from Project Explorer.
+If it reports `embedded_stm32 overlaps the workspace location`, switch to a
+separate workspace before importing again.
 
 ## Build
 
-Chọn project **embedded_stm32**, chọn cấu hình **Debug** rồi bấm biểu tượng búa hoặc **Project → Build Project**. Đổi cấu hình bằng **Project → Build Configurations → Set Active → Debug/Release**.
+Select **Project > Build Configurations > Set Active > Debug** or **Release**,
+then choose **Project > Build Project**.
 
-| Cấu hình | Kết quả |
+| Configuration | Outputs |
 |---|---|
 | Debug | `Debug/embedded_stm32.elf`, `.hex`, `.bin` |
 | Release | `Release/embedded_stm32.elf`, `.hex`, `.bin` |
 
-IDE tự dùng ARM GCC và Make kèm bản CubeIDE đã cài. Thư viện HAL/CMSIS ở ngay trong project. Script `build.ps1` vẫn dùng được và tạo bộ file riêng trong `build/` như trước.
+CubeIDE uses its bundled ARM GCC and Make. On Windows, `build.ps1` is an
+alternative and writes `build/motor_f446re.*`.
 
-## Các thiết lập đã thêm
+The build targets STM32F446RETx with Cortex-M4, FPv4-SP-D16, and the hard-float
+ABI. It compiles `Core/Src` and `Drivers/HAL/Src` using headers from `Core/Inc`,
+`Drivers/HAL/Inc`, `Drivers/CMSIS/Device`, and `Drivers/CMSIS/Core`. The shared
+defines are `STM32F446xx` and `USE_HAL_DRIVER`. Debug also defines `DEBUG`.
+The project uses `STM32F446RE_FLASH.ld` and standard newlib for 64-bit encoder
+count formatting.
 
-- MCU: STM32F446RETx, Cortex-M4, FPU FPv4-SP-D16 và ABI hard.
-- Nguồn biên dịch: `Core/Src` và `Drivers/HAL/Src`.
-- Header: `Core/Inc`, `Drivers/HAL/Inc`, `Drivers/CMSIS/Device`, `Drivers/CMSIS/Core`.
-- Define: `STM32F446xx`, `USE_HAL_DRIVER`; thêm `DEBUG` cho bản Debug.
-- Linker: file `STM32F446RE_FLASH.ld` đang có trong project.
-- Newlib thường, để định dạng số đếm encoder 64 bit hoạt động.
-- `.gitignore` bỏ qua `.metadata`, `Debug`, `Release` và `build`; giữ cấu hình IDE và mã nguồn để đưa vào Git.
+The repository uses hand-written HAL initialization in `Core/Src/main.c` and
+has no `.ioc`. To create a separate CubeMX project, follow the
+[from-scratch guide](CUBEIDE_1_17_FROM_SCRATCH.md).
 
-Project chưa có `.ioc`: cấu hình GPIO/timer/clock hiện nằm trong `Core/Src/main.c`. Có thể mở, sửa, build và tạo cấu hình debug trong CubeIDE; phần chỉnh chân bằng giao diện CubeMX chưa được tạo. Không cần tạo lại project hoặc sinh lại main.c để mở bản này.
+## Flash and debug
 
-## Debug hoặc nạp board
+Keep the motor's 12 V supply and the encoder's 5 V supply off. Connect the
+Nucleo using its ST-LINK USB port. Select **Run > Debug Configurations >
+STM32 C/C++ Application**, choose `Debug/embedded_stm32.elf`, and select
+**ST-LINK / SWD**. Choose **Debug**, then press **F8** if execution stops at
+`main()`. The repository defaults to dry run. Open the ST-LINK Virtual COM Port
+at 115200 baud, 8N1, with no flow control to see the logs.
 
-Sau khi build, chọn project và **Run → Debug Configurations… → STM32 C/C++ Application** để tạo cấu hình ST-LINK/SWD cho file ELF Debug. Chưa có kiểm chứng kết nối board trong lần setup này. Tắt nguồn motor khi nạp hoặc đặt breakpoint.
-
-## Kết quả kiểm tra
-
-Đã import và build bằng chính STM32CubeIDE **1.17.0** trên máy, qua chế độ build không mở cửa sổ GUI và trong workspace kiểm tra riêng. Debug và Release đều tạo ELF/HEX/BIN với **0 lỗi**. Có 3 cảnh báo tham số `Banks` không dùng trong thư viện HAL của ST. Các file mã nguồn trong Core/Drivers được kiểm tra giữ nguyên nội dung sau setup.
-
-Sau khi sửa lỗi import, Debug cũng đã build thành công trong workspace `D:\MASTER\MDN\Emergence\cubeide_workspace`: **0 lỗi, 3 cảnh báo HAL**.
-
-Đã dọn `.metadata` cũ bị tạo nhầm trong thư mục mã nguồn và các thư mục build sinh tự động (`Debug`, `Release`, `build`). Workspace đang dùng nằm riêng tại `D:\MASTER\MDN\Emergence\cubeide_workspace`. Khi build lại, IDE sẽ tạo lại thư mục kết quả cần thiết.
+A clean clone was imported and built with CubeIDE. The Debug build completed
+with zero errors and three unused-parameter warnings in the ST HAL library.

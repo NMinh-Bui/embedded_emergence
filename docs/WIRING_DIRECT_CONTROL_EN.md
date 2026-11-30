@@ -4,10 +4,10 @@ Current revision: 15 October 2026. One USB-powered NUCLEO-F446RE, three DRI0041 
 
 External power is represented by labelled connection points, not additional device boxes. The three sheets are views of the same physical Nucleo. This revision supersedes the previous 101-wire drawing with encoder level shifters; **W001-W068 are the new wire identifiers**.
 
-- [Driver 1 and motors M1/M2](day_driver_1.png)
-- [Driver 2 and motors M3/M4](day_driver_2.png)
-- [Driver 3 and motors M5/M6](day_driver_3.png)
-- [All three sheets in one PNG](so_do_6_motor_tung_day.png)
+- [Driver 1 and motors M1/M2](driver_1_wiring.png)
+- [Driver 2 and motors M3/M4](driver_2_wiring.png)
+- [Driver 3 and motors M5/M6](driver_3_wiring.png)
+- [All three sheets in one PNG](six_motor_wiring.png)
 - [68-wire list](wiring_68_wires_en.csv)
 - [Connection manifest](wire_manifest.json)
 

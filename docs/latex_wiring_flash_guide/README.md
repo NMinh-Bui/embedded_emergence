@@ -10,7 +10,7 @@ power, external 5 V encoder power, and USB-powered Nucleo. It includes the
 - `main.tex` - editable LaTeX source.
 - `wires.tex` - LaTeX appendix table generated from the 68-wire CSV.
 - `wiring_68_wires_en.csv` - source wire list.
-- `images/day_driver_1.png`, `day_driver_2.png`, `day_driver_3.png` - diagram sheets.
+- `images/driver_1_wiring.png`, `driver_2_wiring.png`, `driver_3_wiring.png` - diagram sheets.
 - [Published PDF](../WIRING_AND_FLASH_GUIDE_EN.pdf).
 - `source_sha256.txt` - hashes of the source wiring data and firmware mapping.
 
