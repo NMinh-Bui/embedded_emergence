@@ -7,38 +7,38 @@ static void (*disable_outputs)(void);
 extern void xPortSysTickHandler(void);
 
 /* Enter the fatal error handler if a HAL initialization step fails. */
-static void check(HAL_StatusTypeDef result) {
+static void Platform_CheckHalStatus(HAL_StatusTypeDef result) {
     if (result != HAL_OK) {
         Error_Handler();
     }
 }
 
 /* Keep all APB timer clocks at 16 MHz: PWM uses 1600 ticks per cycle. */
-static void SystemClock_Config(void) {
-    RCC_OscInitTypeDef osc = {0};
-    RCC_ClkInitTypeDef clk = {0};
-    osc.OscillatorType = RCC_OSCILLATORTYPE_HSI;
-    osc.HSIState = RCC_HSI_ON;
-    osc.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
-    osc.PLL.PLLState = RCC_PLL_NONE;
-    check(HAL_RCC_OscConfig(&osc));
-    clk.ClockType = RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
-    clk.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
-    clk.AHBCLKDivider = RCC_SYSCLK_DIV1;
-    clk.APB1CLKDivider = clk.APB2CLKDivider = RCC_HCLK_DIV1;
-    check(HAL_RCC_ClockConfig(&clk, FLASH_LATENCY_0));
+static void Platform_ConfigureSystemClock(void) {
+    RCC_OscInitTypeDef oscillator_config = {0};
+    RCC_ClkInitTypeDef clock_config = {0};
+    oscillator_config.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+    oscillator_config.HSIState = RCC_HSI_ON;
+    oscillator_config.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+    oscillator_config.PLL.PLLState = RCC_PLL_NONE;
+    Platform_CheckHalStatus(HAL_RCC_OscConfig(&oscillator_config));
+    clock_config.ClockType = RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+    clock_config.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
+    clock_config.AHBCLKDivider = RCC_SYSCLK_DIV1;
+    clock_config.APB1CLKDivider = clock_config.APB2CLKDivider = RCC_HCLK_DIV1;
+    Platform_CheckHalStatus(HAL_RCC_ClockConfig(&clock_config, FLASH_LATENCY_0));
 }
 
 /* Set up HAL, the board clock, the console, and the hardware watchdog. */
 void Platform_Init(void (*stop_outputs)(void)) {
     disable_outputs = stop_outputs;
-    check(HAL_Init());
-    SystemClock_Config();
+    Platform_CheckHalStatus(HAL_Init());
+    Platform_ConfigureSystemClock();
     Console_Init();
     watchdog.Instance = IWDG;
     watchdog.Init.Prescaler = IWDG_PRESCALER_64;
     watchdog.Init.Reload = 999;
-    check(HAL_IWDG_Init(&watchdog));
+    Platform_CheckHalStatus(HAL_IWDG_Init(&watchdog));
 }
 
 /* Return the current millisecond HAL tick. */

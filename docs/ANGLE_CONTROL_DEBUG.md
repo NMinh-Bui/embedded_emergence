@@ -68,8 +68,8 @@ and then encoder 5 V before resetting, flashing, or disconnecting USB.
 
 ## Inspect the controller
 
-With motor power off, set a breakpoint in `start_position_move()` or
-`sample_motor()`. Inspect `motors[0]` for M1. Useful fields include
+With motor power off, set a breakpoint in `App_StartPositionMove()` or
+`App_SampleMotor()`. Inspect `motors[0]` for M1. Useful fields include
 `position`, `target_count`, `mode`, `duty`, `position_max_duty`,
 `position_min_duty`, and `fault`. Global variables `demo_step` and `auto_armed`
 show the sequence state. Mode 0 means stopped and mode 3 means angle control.

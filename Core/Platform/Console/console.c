@@ -112,7 +112,7 @@ bool Console_Read(uint8_t *byte) {
 }
 
 /* Reclaim a span after the UART has finished transmitting it. */
-static void retire_tx(void) {
+static void Console_RetireTx(void) {
     if (tx_in_flight && tx_complete) {
         tx_read = (tx_read + tx_in_flight) % TX_CAPACITY;
         tx_in_flight = 0;
@@ -121,7 +121,7 @@ static void retire_tx(void) {
 
 /* Check the TX queue capacity after reclaiming completed bytes. */
 size_t Console_TxAvailable(void) {
-    retire_tx();
+    Console_RetireTx();
     unsigned used = (tx_write + TX_CAPACITY - tx_read) % TX_CAPACITY;
     return TX_CAPACITY - 1U - used;
 }
@@ -140,7 +140,7 @@ bool Console_Queue(const uint8_t *data, size_t size) {
 
 /* Send one bounded, contiguous chunk without blocking the application task. */
 void Console_Flush(void) {
-    retire_tx();
+    Console_RetireTx();
     if (tx_in_flight) {
         return;
     }

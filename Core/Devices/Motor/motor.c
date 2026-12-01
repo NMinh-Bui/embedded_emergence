@@ -31,51 +31,51 @@ TIM_HandleTypeDef htim1, htim2, htim3, htim4, htim5, htim8;
 TIM_HandleTypeDef htim10, htim11, htim12, htim13, htim14;
 
 /* Stop the system if HAL rejects a motor initialization step. */
-static void check(HAL_StatusTypeDef result) {
+static void Motor_CheckHalStatus(HAL_StatusTypeDef result) {
     if (result != HAL_OK) {
         Error_Handler();
     }
 }
 
 /* Six independent quadrature counters receive direct encoder A/B signals. */
-static void enc_init(TIM_HandleTypeDef *h, TIM_TypeDef *instance, uint32_t period) {
-    TIM_Encoder_InitTypeDef e = {0};
-    h->Instance = instance;
-    h->Init.Prescaler = 0;
-    h->Init.CounterMode = TIM_COUNTERMODE_UP;
-    h->Init.Period = period;
-    h->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    h->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-    e.EncoderMode = TIM_ENCODERMODE_TI12;
-    e.IC1Polarity = e.IC2Polarity = TIM_ICPOLARITY_RISING;
-    e.IC1Selection = e.IC2Selection = TIM_ICSELECTION_DIRECTTI;
-    e.IC1Prescaler = e.IC2Prescaler = TIM_ICPSC_DIV1;
-    e.IC1Filter = e.IC2Filter = MOTOR_ENCODER_FILTER;
-    check(HAL_TIM_Encoder_Init(h, &e));
+static void Motor_InitEncoderTimer(TIM_HandleTypeDef *timer, TIM_TypeDef *instance, uint32_t period) {
+    TIM_Encoder_InitTypeDef encoder_config = {0};
+    timer->Instance = instance;
+    timer->Init.Prescaler = 0;
+    timer->Init.CounterMode = TIM_COUNTERMODE_UP;
+    timer->Init.Period = period;
+    timer->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    timer->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    encoder_config.EncoderMode = TIM_ENCODERMODE_TI12;
+    encoder_config.IC1Polarity = encoder_config.IC2Polarity = TIM_ICPOLARITY_RISING;
+    encoder_config.IC1Selection = encoder_config.IC2Selection = TIM_ICSELECTION_DIRECTTI;
+    encoder_config.IC1Prescaler = encoder_config.IC2Prescaler = TIM_ICPSC_DIV1;
+    encoder_config.IC1Filter = encoder_config.IC2Filter = MOTOR_ENCODER_FILTER;
+    Motor_CheckHalStatus(HAL_TIM_Encoder_Init(timer, &encoder_config));
 }
 
 /* 10 kHz PWM starts at 0% duty; the application starts the channels. */
-static void pwm_init(TIM_HandleTypeDef *h, TIM_TypeDef *instance, int channels) {
-    TIM_OC_InitTypeDef p = {0};
-    h->Instance = instance;
-    h->Init.Prescaler = 0;
-    h->Init.CounterMode = TIM_COUNTERMODE_UP;
-    h->Init.Period = MOTOR_PWM_PERIOD_TICKS - 1U;
-    h->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    h->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
-    check(HAL_TIM_PWM_Init(h));
-    p.OCMode = TIM_OCMODE_PWM1;
-    p.Pulse = 0;
-    p.OCPolarity = TIM_OCPOLARITY_HIGH;
-    p.OCFastMode = TIM_OCFAST_DISABLE;
-    check(HAL_TIM_PWM_ConfigChannel(h, &p, TIM_CHANNEL_1));
+static void Motor_InitPwmTimer(TIM_HandleTypeDef *timer, TIM_TypeDef *instance, int channels) {
+    TIM_OC_InitTypeDef pwm_config = {0};
+    timer->Instance = instance;
+    timer->Init.Prescaler = 0;
+    timer->Init.CounterMode = TIM_COUNTERMODE_UP;
+    timer->Init.Period = MOTOR_PWM_PERIOD_TICKS - 1U;
+    timer->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    timer->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+    Motor_CheckHalStatus(HAL_TIM_PWM_Init(timer));
+    pwm_config.OCMode = TIM_OCMODE_PWM1;
+    pwm_config.Pulse = 0;
+    pwm_config.OCPolarity = TIM_OCPOLARITY_HIGH;
+    pwm_config.OCFastMode = TIM_OCFAST_DISABLE;
+    Motor_CheckHalStatus(HAL_TIM_PWM_ConfigChannel(timer, &pwm_config, TIM_CHANNEL_1));
     if (channels == 2) {
-        check(HAL_TIM_PWM_ConfigChannel(h, &p, TIM_CHANNEL_2));
+        Motor_CheckHalStatus(HAL_TIM_PWM_ConfigChannel(timer, &pwm_config, TIM_CHANNEL_2));
     }
 }
 
 /* Enable the timer clocks and initialize the mapped encoder and PWM channels. */
-static void Timers_Init(void) {
+static void Motor_InitTimers(void) {
     __HAL_RCC_TIM1_CLK_ENABLE();
     __HAL_RCC_TIM2_CLK_ENABLE();
     __HAL_RCC_TIM3_CLK_ENABLE();
@@ -88,18 +88,18 @@ static void Timers_Init(void) {
     __HAL_RCC_TIM13_CLK_ENABLE();
     __HAL_RCC_TIM14_CLK_ENABLE();
 
-    enc_init(&htim1, TIM1, 65535);
-    enc_init(&htim2, TIM2, 0xffffffffU);
-    enc_init(&htim3, TIM3, 65535);
-    enc_init(&htim4, TIM4, 65535);
-    enc_init(&htim5, TIM5, 0xffffffffU);
-    enc_init(&htim8, TIM8, 65535);
+    Motor_InitEncoderTimer(&htim1, TIM1, 65535);
+    Motor_InitEncoderTimer(&htim2, TIM2, 0xffffffffU);
+    Motor_InitEncoderTimer(&htim3, TIM3, 65535);
+    Motor_InitEncoderTimer(&htim4, TIM4, 65535);
+    Motor_InitEncoderTimer(&htim5, TIM5, 0xffffffffU);
+    Motor_InitEncoderTimer(&htim8, TIM8, 65535);
 
-    pwm_init(&htim10, TIM10, 1);
-    pwm_init(&htim11, TIM11, 1);
-    pwm_init(&htim12, TIM12, 2);
-    pwm_init(&htim13, TIM13, 1);
-    pwm_init(&htim14, TIM14, 1);
+    Motor_InitPwmTimer(&htim10, TIM10, 1);
+    Motor_InitPwmTimer(&htim11, TIM11, 1);
+    Motor_InitPwmTimer(&htim12, TIM12, 2);
+    Motor_InitPwmTimer(&htim13, TIM13, 1);
+    Motor_InitPwmTimer(&htim14, TIM14, 1);
 }
 
 /* Direct PWM/direction signals: no control buffer ICs.
@@ -179,7 +179,7 @@ static const MotorHardware motor_hw[MOTOR_COUNT] = {
 };
 
 /* Route a motor pin to its timer alternate function. */
-static void alternate_pin(const MotorPin *pin, uint32_t pull) {
+static void Motor_ConfigureAlternatePin(const MotorPin *pin, uint32_t pull) {
     GPIO_InitTypeDef gpio = {0};
     gpio.Pin = pin->pin;
     gpio.Mode = GPIO_MODE_AF_PP;
@@ -190,7 +190,7 @@ static void alternate_pin(const MotorPin *pin, uint32_t pull) {
 }
 
 /* Configure direction, PWM, and encoder pins for the selected mode. */
-static void Board_InitMotorGPIO(void) {
+static void Motor_InitGpio(void) {
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_GPIOB_CLK_ENABLE();
     __HAL_RCC_GPIOC_CLK_ENABLE();
@@ -198,7 +198,7 @@ static void Board_InitMotorGPIO(void) {
     /* Clear motor outputs before configuring the driver pins. */
     Motor_OutputsOff();
     for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
-        const MotorHardware *h = &motor_hw[i];
+        const MotorHardware *hardware = &motor_hw[i];
         GPIO_InitTypeDef gpio = {0};
 #if APP_DRY_RUN
         /* Hold direction and PWM pins as inputs during simulated control. */
@@ -208,19 +208,19 @@ static void Board_InitMotorGPIO(void) {
 #endif
         gpio.Pull = GPIO_PULLDOWN;
         gpio.Speed = GPIO_SPEED_FREQ_HIGH;
-        gpio.Pin = h->in1_pin;
-        HAL_GPIO_Init(h->in1_port, &gpio);
-        gpio.Pin = h->in2_pin;
-        HAL_GPIO_Init(h->in2_port, &gpio);
+        gpio.Pin = hardware->in1_pin;
+        HAL_GPIO_Init(hardware->in1_port, &gpio);
+        gpio.Pin = hardware->in2_pin;
+        HAL_GPIO_Init(hardware->in2_port, &gpio);
 #if APP_DRY_RUN
-        gpio.Pin = h->pwm_pin.pin;
-        HAL_GPIO_Init(h->pwm_pin.port, &gpio);
+        gpio.Pin = hardware->pwm_pin.pin;
+        HAL_GPIO_Init(hardware->pwm_pin.port, &gpio);
 #else
-        alternate_pin(&h->pwm_pin, GPIO_PULLDOWN);
+        Motor_ConfigureAlternatePin(&hardware->pwm_pin, GPIO_PULLDOWN);
 #endif
         /* Direct encoder A/B: FT/FTf input paths, no analog mode or pull resistors. */
-        alternate_pin(&h->encoder_a_pin, MOTOR_ENCODER_INPUT_PULL);
-        alternate_pin(&h->encoder_b_pin, MOTOR_ENCODER_INPUT_PULL);
+        Motor_ConfigureAlternatePin(&hardware->encoder_a_pin, MOTOR_ENCODER_INPUT_PULL);
+        Motor_ConfigureAlternatePin(&hardware->encoder_b_pin, MOTOR_ENCODER_INPUT_PULL);
     }
 }
 
@@ -231,9 +231,9 @@ void Motor_OutputsOff(void) {
     __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_GPIOD_CLK_ENABLE();
     for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
-        const MotorHardware *h = &motor_hw[i];
-        HAL_GPIO_WritePin(h->in1_port, h->in1_pin, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(h->in2_port, h->in2_pin, GPIO_PIN_RESET);
+        const MotorHardware *hardware = &motor_hw[i];
+        HAL_GPIO_WritePin(hardware->in1_port, hardware->in1_pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(hardware->in2_port, hardware->in2_pin, GPIO_PIN_RESET);
     }
     /* Use peripheral addresses: timer handles may not be initialized yet. */
     TIM10->CCR1 = TIM11->CCR1 = TIM12->CCR1 = TIM12->CCR2 = TIM13->CCR1 = TIM14->CCR1 = 0;
@@ -242,8 +242,8 @@ void Motor_OutputsOff(void) {
 
 /* Initialize motor pin routing followed by the timer peripherals. */
 void Motor_Init(void) {
-    Board_InitMotorGPIO();
-    Timers_Init();
+    Motor_InitGpio();
+    Motor_InitTimers();
 }
 
 /* Start physical timers when the motor controller uses real I/O. */
@@ -252,9 +252,9 @@ bool Motor_Start(MotorId motor) {
     (void)motor;
     return true;
 #else
-    const MotorHardware *hw = &motor_hw[motor];
-    return HAL_TIM_PWM_Start(hw->pwm, hw->channel) == HAL_OK &&
-           HAL_TIM_Encoder_Start(hw->encoder, TIM_CHANNEL_ALL) == HAL_OK;
+    const MotorHardware *hardware = &motor_hw[motor];
+    return HAL_TIM_PWM_Start(hardware->pwm, hardware->channel) == HAL_OK &&
+           HAL_TIM_Encoder_Start(hardware->encoder, TIM_CHANNEL_ALL) == HAL_OK;
 #endif
 }
 
@@ -263,8 +263,8 @@ void Motor_WritePwm(MotorId motor, uint32_t compare) {
 #if APP_DRY_RUN
     MotorSim_SetPwm(motor, compare);
 #else
-    const MotorHardware *hw = &motor_hw[motor];
-    __HAL_TIM_SET_COMPARE(hw->pwm, hw->channel, compare);
+    const MotorHardware *hardware = &motor_hw[motor];
+    __HAL_TIM_SET_COMPARE(hardware->pwm, hardware->channel, compare);
 #endif
 }
 
@@ -273,9 +273,9 @@ void Motor_WriteDirection(MotorId motor, int direction) {
 #if APP_DRY_RUN
     MotorSim_SetDirection(motor, direction);
 #else
-    const MotorHardware *hw = &motor_hw[motor];
-    HAL_GPIO_WritePin(hw->in1_port, hw->in1_pin, direction > 0 ? GPIO_PIN_SET : GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(hw->in2_port, hw->in2_pin, direction < 0 ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    const MotorHardware *hardware = &motor_hw[motor];
+    HAL_GPIO_WritePin(hardware->in1_port, hardware->in1_pin, direction > 0 ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(hardware->in2_port, hardware->in2_pin, direction < 0 ? GPIO_PIN_SET : GPIO_PIN_RESET);
 #endif
 }
 
@@ -295,7 +295,7 @@ unsigned Motor_CounterBits(MotorId motor) {
 }
 
 /* Run the motor cycle on a fixed schedule and resynchronize after an overrun. */
-static void motor_worker_task(void *argument) {
+static void Motor_WorkerTask(void *argument) {
     const MotorWorker *worker = argument;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
@@ -317,7 +317,7 @@ void Motor_CreateWorker(MotorId motor, const char *name, unsigned priority,
     worker->motor = motor;
     worker->cycle = cycle;
     worker->period = period;
-    TaskHandle_t task = xTaskCreateStatic(motor_worker_task, name, MOTOR_WORKER_STACK_WORDS,
+    TaskHandle_t task = xTaskCreateStatic(Motor_WorkerTask, name, MOTOR_WORKER_STACK_WORDS,
                                          worker, priority, worker->stack, &worker->task);
     configASSERT(task != NULL);
 }

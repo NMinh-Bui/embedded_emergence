@@ -18,7 +18,7 @@ typedef struct {
 static SimulatedMotor simulated_motors[MOTOR_COUNT];
 
 /* Integrate the last PWM and direction command up to the current time. */
-static void advance_count(SimulatedMotor *motor) {
+static void MotorSim_AdvanceCount(SimulatedMotor *motor) {
     uint32_t now = Platform_Now();
     uint32_t elapsed = now - motor->tick;
     motor->tick = now;
@@ -49,14 +49,14 @@ void MotorSim_Configure(MotorId motor, uint16_t counts_per_rev, int polarity) {
 /* Store a new duty after integrating motion at the previous duty. */
 void MotorSim_SetPwm(MotorId motor, uint32_t compare) {
     SimulatedMotor *sim = &simulated_motors[motor];
-    advance_count(sim);
+    MotorSim_AdvanceCount(sim);
     sim->compare = compare <= MOTOR_PWM_PERIOD_TICKS ? compare : MOTOR_PWM_PERIOD_TICKS;
 }
 
 /* Store a new direction and discard a fractional pulse on reversal or stop. */
 void MotorSim_SetDirection(MotorId motor, int direction) {
     SimulatedMotor *sim = &simulated_motors[motor];
-    advance_count(sim);
+    MotorSim_AdvanceCount(sim);
     if (direction != sim->direction) {
         sim->remainder = 0;
         sim->direction = direction;
@@ -66,7 +66,7 @@ void MotorSim_SetDirection(MotorId motor, int direction) {
 /* Advance and return the raw simulated encoder count. */
 uint32_t MotorSim_ReadCount(MotorId motor) {
     SimulatedMotor *sim = &simulated_motors[motor];
-    advance_count(sim);
+    MotorSim_AdvanceCount(sim);
     return sim->count;
 }
 

@@ -136,3 +136,16 @@ Source licenses are in LICENSE and Licenses/.
 
 
 To create a separate CubeMX project, see the [CubeIDE 1.17 setup guide](docs/CUBEIDE_1_17_FROM_SCRATCH.md).
+
+## Naming conventions
+
+- Use `Module_Operation` for project-owned C functions, including static
+  helpers. For example, `App_Init`, `App_StartPositionMove` and
+  `MotorMessage_DecodeCommand` use the module prefix from their headers.
+- Use `snake_case` for variables, parameters and struct members, such as
+  `motor_state`, `target_count` and `max_rpm_x100`. Include units where
+  they clarify the value.
+- Use `PascalCase` for project types such as `MotorState` and
+  `ProtocolFrame`, and `UPPER_SNAKE_CASE` for macros and enum constants.
+- Follow the names required by runtime APIs for entry points and callbacks
+  such as `main`, `USART2_IRQHandler` and `HAL_UART_RxCpltCallback`.
