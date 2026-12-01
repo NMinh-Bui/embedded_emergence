@@ -16,6 +16,7 @@
 
 /* Load the shared types before the headers that declare APIs using them. */
 #include "Devices/Motor/motor.h"
+#include "Devices/Motor/motor_simulator.h"
 #include "Platform/Console/console.h"
 #include "Platform/platform.h"
 #include "Application/app.h"

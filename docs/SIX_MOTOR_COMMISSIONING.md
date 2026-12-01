@@ -45,27 +45,28 @@ once after 15 seconds by default. See [angle control and debugging](ANGLE_CONTRO
 ## Serial control and calibration
 
 Use 115200 baud, 8N1, and no flow control. Send CRC-verified binary frames.
-Motor IDs range from 1 to 6. See the [wire format and command table](../Core/protocols/README.md).
+A selection mask identifies the motors to update. Records and ACK results follow M1–M6 order. See the [wire format and command table](../Core/protocols/README.md).
 
-Duty mode accepts zero or a signed magnitude of 5% through 80%. RPM mode
-accepts targets from −60 through +60 RPM. Both modes have a 10-second command
-timeout. Send `KEEPALIVE` periodically with a fresh sequence, for example every
-2 to 5 seconds, to keep an active command running. `MOVE_RELATIVE` accepts
-signed moves up to 360 degrees and uses a separate 15-second timeout.
-A latched fault stops all motors. Correct its cause, then send `CLEAR_FAULT`.
-In status, fault source 3 identifies M3 and 0 indicates a system-wide fault.
+Duty mode accepts zero or a signed magnitude of 5% through 80%. Speed mode
+accepts targets from −60 through +60 RPM. Give either command a duration and
+the controller stops normally when that duration elapses. `MOVE_RELATIVE`
+accepts signed moves up to 360 degrees. `MOVE_ABSOLUTE` accepts a signed
+angle from the current encoder zero and permits up to 360 degrees of travel
+per command. Both commands use a positive output-shaft speed ceiling in
+RPM × 100. A latched fault stops all motors. Correct its cause, then send
+`CLEAR_FAULT`. In telemetry, fault source 3 identifies M3 and 0 indicates a
+system-wide fault.
 
-Use `GET_STATUS` with motor 0 for all motors or 1 for M1. A reported
-RPM × 100 value of 2000 represents 20 RPM. Raw position is the uncorrected
-A/B count, and the two calibration bits confirm the configured encoder values.
-Applied PWM below 5% is zero.
+The tester refreshes all six rows every 2 seconds. A reported RPM × 100 value
+of 2000 represents 20 RPM. The tester displays shaft position in degrees
+after counts and encoder sign have been calibrated. Applied PWM below 5% is zero.
 
 Measure the count change over one or more gearbox output-shaft revolutions in
-the current TI12 encoder mode. Use `ZERO_ENCODER` while stopped and avoid
+the current TI12 encoder mode. Use `ZERO_ENCODER` to zero the selected motors while stopped and avoid
 forcing a gearbox that cannot be turned by hand. Enter the verified counts per
-revolution with `SET_ENCODER_COUNTS`. With the arm supported, use a positive
-duty command to check whether the raw count rises. Stop first, then send
-`SET_ENCODER_SIGN` with +1 for a rising count or −1 for a falling count.
+revolution in each slot of `SET_ENCODER_COUNTS`. With the arm supported, use a positive
+duty and select only the motor under test and inspect the raw count in the STM32 debugger. Stop first, then send
+`SET_ENCODER_SIGN` with +1 for a rising count or −1 for a falling count in the corresponding slot.
 Try RPM mode after both values are set. Repeat for all six motors. UART
 calibration is stored in RAM. Source values in
 `Core/Application/Democontrol/democontrol.h` are built into the firmware.

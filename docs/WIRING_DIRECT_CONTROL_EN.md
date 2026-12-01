@@ -80,7 +80,7 @@ Power supply enclosures, existing fuses and the motor-power disconnect are outsi
 ## Startup and shutdown
 
 1. Keep external encoder 5 V and motor 12 V OFF while wiring, resetting, flashing or debugging.
-2. Connect the Nucleo ST-LINK USB. After initialization, use [GET_STATUS](../Core/protocols/README.md) over USART2 at 115200 8N1 to check each motor state.
+2. Connect the Nucleo ST-LINK USB. After initialization, read the periodic [motor telemetry](../Core/protocols/README.md) on USART2 at 115200 8N1.
 3. Turn on external encoder 5 V. Check A/B levels and correct motor-to-counter mapping.
 4. Turn on motor 12 V only when ready to test a supported/unloaded joint.
 5. Before resetting/reflashing/removing USB, turn motor 12 V OFF, then encoder 5 V OFF. This also avoids applying live 5 V encoder signals while reset-time debug pulls are present.
@@ -97,6 +97,6 @@ The pin table in `Core/Devices/Motor/motor.c` lists all 30 motor GPIO assignment
 
 Clock = HSI 16 MHz, PWM = 10 kHz (PSC 0, ARR 1599), encoder TI1+TI2 with filter 6, USART2 = PA2/PA3 at 115200 8N1. IWDG and motion-control behavior are unchanged. No code can verify external 5 V sequencing without additional hardware feedback.
 
-Test one motor at a time with `D 1 10`, stop with `D 1 0` or `S`, and send `K` while intentionally running longer than the 10-second command timeout. Before RPM mode, measure counts per output-shaft revolution and direction and set C/E for each motor while stopped. The application also supports relative output-shaft angle moves using the encoders after C/E calibration. It has no homing, joint limits, gravity compensation or coordinated trajectories.
+Test one motor at a time with a timed `SET_DUTY` command. Select only the motor under test. Use `STOP` to stop all six immediately. Measure and enter encoder counts and sign while stopped before running RPM or relative angle control. Relative moves use an encoder speed ceiling. The prototype has no homing, joint limits, gravity compensation or coordinated trajectories.
 
 The board has not been flashed or physically tested in this update. Software build results cannot establish the electrical behavior of the assembled arm.

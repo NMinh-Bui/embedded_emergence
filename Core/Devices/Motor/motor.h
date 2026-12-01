@@ -16,6 +16,7 @@ typedef void (*MotorControlCycle)(MotorId motor);
 /* HSI/APB timer clock and PWM settings used by the English wiring sheets. */
 #define MOTOR_TIMER_CLOCK_HZ 16000000U
 #define MOTOR_PWM_FREQUENCY_HZ 10000U
+#define MOTOR_NOMINAL_OUTPUT_RPM 83U
 #define MOTOR_PWM_PERIOD_TICKS (MOTOR_TIMER_CLOCK_HZ / MOTOR_PWM_FREQUENCY_HZ)
 #define MOTOR_ENCODER_FILTER 6U
 
@@ -26,11 +27,11 @@ typedef void (*MotorControlCycle)(MotorId motor);
 void Motor_Init(void);
 /* Start the PWM channel and encoder counter for one motor. */
 bool Motor_Start(MotorId motor);
-/* Set the hardware timer compare value for one motor. */
+/* Apply a PWM compare value for one motor. */
 void Motor_WritePwm(MotorId motor, uint32_t compare);
-/* Set a motor's direction outputs from a signed direction. */
+/* Set a motor's direction from a signed direction. */
 void Motor_WriteDirection(MotorId motor, int direction);
-/* Read the current quadrature counter. */
+/* Read the current hardware or simulated quadrature counter. */
 uint32_t Motor_ReadEncoder(MotorId motor);
 /* Return the counter width in bits for rollover handling. */
 unsigned Motor_CounterBits(MotorId motor);

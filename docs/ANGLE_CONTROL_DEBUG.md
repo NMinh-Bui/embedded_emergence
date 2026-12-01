@@ -33,7 +33,9 @@ The controller requests the minimum duty within `POSITION_SLOW_WINDOW_DEG`
 (15 degrees by default), and the maximum outside that window. The default
 10-degree steps therefore request 12% throughout. The default encoder tolerance
 is 2 degrees. `POSITION_FAST_DUTY` and `POSITION_SLOW_DUTY` apply when the
-`MOVE_RELATIVE` message starts a move. The demo uses the limits in each row.
+`MOVE_RELATIVE` message starts a displacement. Use `MOVE_ABSOLUTE` to
+move to a target measured from the current encoder zero. The demo uses the
+limits in each row.
 Set `POSITION_AUTO_RUN` to `0` to disable the automatic start, or change
 `POSITION_AUTO_START_DELAY_MS` to adjust the 15-second delay.
 
@@ -50,9 +52,9 @@ Set the measured calibration for M2 through M6 before adding them to the demo.
    [CubeIDE guide](CUBEIDE_1_17.md).
 2. Resume the CPU with F8 if the debugger stops at `main()`. Open the ST-LINK
    Virtual COM Port at 115200 baud, 8N1, with no flow control. Use the
-   [protocol HEX examples](../Core/protocols/README.md#usb-dry-run-test) to
-   clear faults, run a duty test, query encoder readings and stop. A stationary
-   encoder count can trigger the no-encoder-motion fault during an angle move.
+   [USB test guide](../Core/protocols/README.md#usb-dry-run-test) to clear
+   faults, run a timed duty test, and watch simulated readings in telemetry.
+   The same controller consumes those counts to finish angle moves and demos.
 3. For physical motion, support the arm, start with one unloaded motor, and
    follow the [wiring and power sequence](WIRING_DIRECT_CONTROL_EN.md).
    Set `APP_DRY_RUN` to `0`, then rebuild and flash with both external
@@ -72,9 +74,10 @@ With motor power off, set a breakpoint in `start_position_move()` or
 `position_min_duty`, and `fault`. Global variables `demo_step` and `auto_armed`
 show the sequence state. Mode 0 means stopped and mode 3 means angle control.
 Use Live Expressions or serial status to observe a running controller without
-halting it. `START_DEMO` reruns the sequence, and `GET_STATUS` requests a
-motor snapshot. A new control request during the delay cancels the automatic
-start.
+halting it. `START_DEMO` accepts an empty payload for the default scenario,
+`01` for M1 in both directions, or `02` for all six motors in order.
+Telemetry refreshes all six motor snapshots every 2 seconds. A new control
+request during the delay cancels the automatic start.
 
 The controller uses relative output-shaft counts. The prototype does not home
 the arm, enforce joint limits, measure current, compensate for gearbox backlash,

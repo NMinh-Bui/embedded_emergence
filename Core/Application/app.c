@@ -1,9 +1,11 @@
-/* Six independent motor controllers with relative output-shaft angle moves. */
+/* Six independent motor controllers with relative and absolute output-shaft angle moves. */
 #include "library.h"
 
 #define DUTY_MAX 80.0f
 #define DUTY_MIN 5.0f
-#define COMMAND_TIMEOUT_MS 10000U
+#define MOTOR_START_TIMEOUT_MS 2500U
+#define MOTOR_MAX_DURATION_MS 60000U
+#define TELEMETRY_TX_RESERVE 32U
 #define RX_BUDGET 96U
 #define RX_FRAME_TIMEOUT_MS 50U
 #define MOTION_EVENT_CAPACITY 32U
@@ -14,6 +16,9 @@
 
 typedef struct {
     uint32_t previous_counter, command_tick, brake_tick, no_feedback_tick;
+    uint32_t duration_ms, started_tick, position_tolerance;
+    uint16_t max_rpm_x100;
+    bool drive_started;
     int64_t position, target_count;
     float rpm, duty, request_duty, target_rpm, integral;
     float position_max_duty, position_min_duty;
@@ -25,12 +30,15 @@ typedef struct {
     MotorFault fault;
 } MotorState;
 
+_Static_assert((unsigned)MOTOR_COUNT == MOTOR_TELEMETRY_AXES, "Telemetry requires six motors");
+
 static MotorState motors[MOTOR_COUNT];
 static ProtocolParser rx_parser;
-static uint32_t last_rx_tick, tx_sequence;
+static uint32_t last_rx_tick, tx_sequence, telemetry_tick;
 static unsigned active_drives;
 static unsigned fault_source;
-static unsigned demo_active, demo_step, demo_waiting, auto_armed;
+static const PositionDemoScenario *active_demo;
+static unsigned demo_step, demo_waiting, auto_armed;
 static uint32_t demo_pause_tick, auto_start_tick;
 
 typedef struct {
@@ -42,9 +50,8 @@ typedef struct {
 } ApplicationService;
 
 typedef struct {
-    uint32_t sequence;
     MotorCommand command;
-    MotorResult result;
+    MotorAck ack;
 } ControlReply;
 
 static ControlReply control_history[CONTROL_HISTORY_CAPACITY];
@@ -85,11 +92,15 @@ static void record_motion(unsigned i, int direction) {
 }
 
 /* PWM output and motion events are updated under the same state lock. */
-static void write_output(unsigned i, float percent) {
+static void write_output(unsigned i, float percent, uint32_t now) {
     uint32_t compare = percent >= DUTY_MIN
         ? (uint32_t)(percent * ((float)MOTOR_PWM_PERIOD_TICKS / 100.0f))
         : 0U;
     Motor_WritePwm(i, compare);
+    if (compare != 0U && !motors[i].drive_started) {
+        motors[i].drive_started = true;
+        motors[i].started_tick = now;
+    }
     unsigned bit = 1U << i;
     if (compare != 0U && !(active_drives & bit)) {
         active_drives |= bit;
@@ -116,13 +127,15 @@ static void stop(unsigned i) {
     m->position_max_duty = m->position_min_duty = 0;
     m->direction = m->pending_direction = m->mode = m->braking = 0;
     m->move_direction = m->position_done = 0;
+    m->drive_started = false;
     m->target_count = m->position;
     m->no_feedback_tick = 0;
 }
 
 /* Cancel the demo and stop all six motors. */
 static void stop_all(void) {
-    auto_armed = demo_active = 0;
+    auto_armed = 0;
+    active_demo = NULL;
     for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
         stop(i);
     }
@@ -163,7 +176,7 @@ static unsigned drain_motion_events(MotorMotionEvent *batch) {
 static void report_motion_events(const MotorMotionEvent *batch, unsigned count) {
     for (unsigned i = 0; i < count; ++i) {
         ProtocolFrame frame;
-        uint8_t bytes[PROTOCOL_MAX_FRAME_SIZE];
+        uint8_t bytes[PROTOCOL_FRAME_OVERHEAD + MOTOR_MOTION_EVENT_LENGTH];
         MotorMessage_EncodeMotionEvent(&batch[i], tx_sequence, &frame);
         size_t size = Protocol_Encode(&frame, bytes, sizeof bytes);
         configASSERT(size != 0U);
@@ -185,35 +198,82 @@ static int32_t rpm_x100(float rpm) {
     return (int32_t)scaled;
 }
 
-/* Capture the encoder and control state while holding the motor lock. */
-static MotorStatus capture_status(unsigned i, uint32_t sequence) {
-    const MotorState *m = &motors[i];
-    return (MotorStatus){
-        .request_sequence = sequence,
-        .motor = (uint8_t)(i + 1U),
-        .mode = m->mode,
-        .duty_percent = (uint8_t)m->duty,
-        .direction = (int8_t)m->direction,
-        .rpm_x100 = rpm_x100(m->rpm),
-        .position = m->position,
-        .target = m->target_count,
-        .counts_per_rev = (uint16_t)m->counts_per_rev,
-        .flags = MODE_FLAGS |
-                 (m->counts_calibrated ? MOTOR_FLAG_COUNTS_CALIBRATED : 0U) |
-                 (m->sign_calibrated ? MOTOR_FLAG_SIGN_CALIBRATED : 0U),
-        .fault = m->fault,
-        .fault_motor = (uint8_t)fault_source
-    };
+/* Convert calibrated counts to signed hundredths of a degree without overflow. */
+static int64_t angle_deg_x100(int64_t counts, uint32_t counts_per_rev, int encoder_sign) {
+    const uint32_t hundredths_per_turn = 36000U;
+    bool negative = (counts < 0) != (encoder_sign < 0);
+    uint64_t magnitude = counts < 0 ? (uint64_t)(-(counts + 1)) + 1U : (uint64_t)counts;
+    uint64_t turns = magnitude / counts_per_rev;
+    uint32_t remainder = (uint32_t)(magnitude % counts_per_rev);
+    uint32_t fraction = (remainder * hundredths_per_turn + counts_per_rev / 2U) / counts_per_rev;
+    uint64_t limit = (uint64_t)INT64_MAX + (negative ? 1U : 0U);
+    if (turns > (limit - fraction) / hundredths_per_turn) {
+        return negative ? INT64_MIN : INT64_MAX;
+    }
+    uint64_t scaled = turns * hundredths_per_turn + fraction;
+    if (negative && scaled > (uint64_t)INT64_MAX) {
+        return INT64_MIN;
+    }
+    return negative ? -(int64_t)scaled : (int64_t)scaled;
 }
 
-/* Validate the PWM bounds for a relative position move. */
+/* Copy all six motor records while holding the shared state lock. */
+static void capture_telemetry(MotorTelemetry *telemetry) {
+    telemetry->flags = MODE_FLAGS;
+    telemetry->fault = motors[0].fault;
+    telemetry->fault_motor = (uint8_t)fault_source;
+    for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
+        const MotorState *m = &motors[i];
+        bool calibrated = m->counts_calibrated && m->sign_calibrated;
+        telemetry->axes[i] = (MotorTelemetryAxis){
+            .position_deg_x100 = calibrated
+                ? angle_deg_x100(m->position, m->counts_per_rev, m->encoder_sign) : 0,
+            .rpm_x100 = rpm_x100(m->rpm),
+            .duty_percent = m->duty >= DUTY_MIN ? (uint8_t)m->duty : 0U,
+            .calibration = (m->counts_calibrated ? MOTOR_FLAG_COUNTS_CALIBRATED : 0U) |
+                           (m->sign_calibrated ? MOTOR_FLAG_SIGN_CALIBRATED : 0U),
+            .mode = (uint8_t)m->mode,
+            .target_deg_x100 = calibrated && m->mode == MOTOR_MODE_POSITION
+                ? angle_deg_x100(m->target_count, m->counts_per_rev, m->encoder_sign) : 0
+        };
+    }
+}
+
+/* Queue one complete telemetry frame while retaining space for command replies. */
+static void report_telemetry(const MotorTelemetry *telemetry) {
+    ProtocolFrame frame;
+    uint8_t bytes[PROTOCOL_FRAME_OVERHEAD + MOTOR_TELEMETRY_LENGTH];
+    if (Console_TxAvailable() < sizeof bytes + TELEMETRY_TX_RESERVE) {
+        return;
+    }
+    MotorMessage_EncodeTelemetry(telemetry, tx_sequence, &frame);
+    size_t size = Protocol_Encode(&frame, bytes, sizeof bytes);
+    configASSERT(size == sizeof bytes);
+    if (Console_Queue(bytes, size)) {
+        ++tx_sequence;
+    }
+}
+
+/* Validate the PWM bounds for a position move. */
 static int valid_position_duty(float max_duty, float min_duty) {
     return max_duty >= DUTY_MIN && max_duty <= DUTY_MAX &&
            min_duty >= DUTY_MIN && min_duty <= max_duty;
 }
 
-/* Convert signed output-shaft degrees into a relative encoder target and arm the move. */
-static MotorResult start_position_move(unsigned i, long degrees, float max_duty, float min_duty) {
+typedef enum {
+    POSITION_REFERENCE_RELATIVE,
+    POSITION_REFERENCE_ABSOLUTE
+} PositionReference;
+
+/* Convert signed output-shaft degrees to the closest calibrated raw count. */
+static int64_t degrees_to_raw_counts(const MotorState *motor, int32_t degrees) {
+    int64_t scaled = (int64_t)degrees * motor->counts_per_rev;
+    return ((scaled + (scaled < 0 ? -180 : 180)) / 360) * motor->encoder_sign;
+}
+
+/* Resolve the target in raw encoder counts and arm the shared position controller. */
+static MotorResult start_position_move(unsigned i, int32_t degrees, PositionReference reference,
+                                       uint32_t max_rpm_x100, float max_duty, float min_duty) {
     MotorState *m = &motors[i];
     if (m->fault != MOTOR_FAULT_NONE) {
         return MOTOR_RESULT_FAULT_LATCHED;
@@ -221,26 +281,52 @@ static MotorResult start_position_move(unsigned i, long degrees, float max_duty,
     if (m->mode) {
         return MOTOR_RESULT_BUSY;
     }
+    if (reference == POSITION_REFERENCE_RELATIVE && degrees == 0) {
+        return MOTOR_RESULT_OK;
+    }
     if (!m->counts_calibrated || !m->sign_calibrated) {
         return MOTOR_RESULT_NOT_CALIBRATED;
     }
-    if (degrees == 0 || degrees < -POSITION_MAX_ANGLE_DEG || degrees > POSITION_MAX_ANGLE_DEG ||
-        !valid_position_duty(max_duty, min_duty)) {
+    if (max_rpm_x100 < POSITION_MIN_LIMIT_RPM_X100 ||
+        max_rpm_x100 > POSITION_MAX_LIMIT_RPM_X100 || !valid_position_duty(max_duty, min_duty)) {
         return MOTOR_RESULT_INVALID_ARGUMENT;
     }
-    uint64_t counts = ((uint64_t)labs(degrees) * m->counts_per_rev + 180U) / 360U;
-    if (!counts) {
-        return MOTOR_RESULT_INVALID_ARGUMENT;
+
+    int64_t target = degrees_to_raw_counts(m, degrees);
+    if (reference == POSITION_REFERENCE_RELATIVE) {
+        int64_t offset = target;
+        if (degrees < -POSITION_MAX_ANGLE_DEG || degrees > POSITION_MAX_ANGLE_DEG || offset == 0 ||
+            (offset > 0 && m->position > INT64_MAX - offset) ||
+            (offset < 0 && m->position < INT64_MIN - offset)) {
+            return MOTOR_RESULT_INVALID_ARGUMENT;
+        }
+        target = m->position + offset;
+    } else {
+        int64_t max_counts = (int64_t)m->counts_per_rev * POSITION_MAX_ANGLE_DEG / 360;
+        if (m->position < target - max_counts || m->position > target + max_counts) {
+            return MOTOR_RESULT_INVALID_ARGUMENT;
+        }
     }
-    int direction = degrees > 0 ? 1 : -1;
-    m->target_count = m->position + (int64_t)counts * direction * m->encoder_sign;
+
+    int64_t delta = target - m->position;
+    if (delta == 0) {
+        return MOTOR_RESULT_OK;
+    }
+    uint32_t counts = (uint32_t)(delta < 0 ? -delta : delta);
+    int direction = (delta < 0 ? -1 : 1) * m->encoder_sign;
+    m->target_count = target;
+    uint32_t tolerance = ((uint32_t)m->counts_per_rev * POSITION_TOLERANCE_DEG + 359U) / 360U;
+    m->position_tolerance = (uint32_t)(counts / 2U < tolerance ? counts / 2U : tolerance);
+    m->max_rpm_x100 = (uint16_t)max_rpm_x100;
+    m->duration_ms = 0;
+    m->drive_started = false;
     m->move_direction = direction;
     m->position_done = 0;
     m->mode = MOTOR_MODE_POSITION;
     m->integral = m->target_rpm = 0;
     m->position_max_duty = max_duty;
     m->position_min_duty = min_duty;
-    m->request_duty = max_duty;
+    m->request_duty = 0;
     m->no_feedback_tick = 0;
     pins_brake(i);
     m->duty = 0;
@@ -253,9 +339,13 @@ static MotorResult start_position_move(unsigned i, long degrees, float max_duty,
     return MOTOR_RESULT_OK;
 }
 
-/* Validate the configured angle sequence and arm its first step. */
-static MotorResult start_demo(void) {
-    if (demo_active) {
+/* Resolve a scenario, validate every step, and arm the first one. */
+static MotorResult start_demo(uint8_t id) {
+    const PositionDemoScenario *scenario = Democontrol_FindScenario(id);
+    if (scenario == NULL) {
+        return MOTOR_RESULT_INVALID_ARGUMENT;
+    }
+    if (active_demo != NULL) {
         return MOTOR_RESULT_BUSY;
     }
     for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
@@ -266,8 +356,8 @@ static MotorResult start_demo(void) {
             return MOTOR_RESULT_BUSY;
         }
     }
-    for (unsigned step = 0; step < position_demo_step_count; ++step) {
-        const PositionDemoStep *p = &position_demo_steps[step];
+    for (unsigned step = 0; step < scenario->step_count; ++step) {
+        const PositionDemoStep *p = &scenario->steps[step];
         if (p->motor_id < 1 || p->motor_id > MOTOR_COUNT || !p->degrees ||
             p->degrees < -POSITION_MAX_ANGLE_DEG || p->degrees > POSITION_MAX_ANGLE_DEG ||
             !valid_position_duty((float)p->max_duty_percent,
@@ -280,16 +370,21 @@ static MotorResult start_demo(void) {
     }
     demo_step = demo_waiting = 0;
     demo_pause_tick = Platform_Now() - POSITION_DEMO_PAUSE_MS;
-    demo_active = 1;
+    active_demo = scenario;
     return MOTOR_RESULT_OK;
 }
 
 /* Apply a duty or RPM setpoint, including the reversal brake interval. */
-static MotorResult set_drive(unsigned i, MotorMode mode, int32_t value) {
+static MotorResult set_drive(unsigned i, MotorMode mode, int32_t value, uint32_t duration_ms) {
     MotorState *m = &motors[i];
     if (value == 0) {
         stop(i);
+        m->duration_ms = 0;
+        m->max_rpm_x100 = 0;
         return MOTOR_RESULT_OK;
+    }
+    if (duration_ms == 0U || duration_ms > MOTOR_MAX_DURATION_MS) {
+        return MOTOR_RESULT_INVALID_ARGUMENT;
     }
     if (m->fault != MOTOR_FAULT_NONE) {
         return MOTOR_RESULT_FAULT_LATCHED;
@@ -304,7 +399,11 @@ static MotorResult set_drive(unsigned i, MotorMode mode, int32_t value) {
     }
     m->integral = 0;
     m->mode = mode;
-    m->request_duty = mode == MOTOR_MODE_DUTY ? magnitude : 0;
+    m->duration_ms = duration_ms;
+    m->max_rpm_x100 = 0;
+    m->drive_started = false;
+    m->request_duty = mode == MOTOR_MODE_DUTY ? magnitude :
+        bound(magnitude * 100.0f / MOTOR_NOMINAL_OUTPUT_RPM, DUTY_MIN, DUTY_MAX);
     m->target_rpm = mode == MOTOR_MODE_SPEED ? (float)value : 0;
     int next = sign_of((float)value);
     if (next != m->direction) {
@@ -321,31 +420,30 @@ static MotorResult set_drive(unsigned i, MotorMode mode, int32_t value) {
     return MOTOR_RESULT_OK;
 }
 
-/* Apply a command targeting one motor after checking its ID. */
-static MotorResult apply_motor_command(const MotorCommand *command) {
-    if (!command->motor || command->motor > MOTOR_COUNT) {
-        return MOTOR_RESULT_INVALID_ARGUMENT;
-    }
-    if (demo_active) {
+/* Apply the fields at one motor position after checking that motor's state. */
+static MotorResult apply_motor_command(MotorMessageId id, unsigned i, const MotorCommandAxis *axis) {
+    if (active_demo != NULL) {
         return MOTOR_RESULT_BUSY;
     }
-    unsigned i = command->motor - 1U;
     MotorState *m = &motors[i];
-    int32_t value = command->value;
-    switch (command->id) {
+    int32_t value = axis->value;
+    switch (id) {
     case MOTOR_MSG_SET_DUTY:
-        return set_drive(i, MOTOR_MODE_DUTY, value);
+        return set_drive(i, MOTOR_MODE_DUTY, value, axis->parameter);
     case MOTOR_MSG_SET_SPEED:
-        return set_drive(i, MOTOR_MODE_SPEED, value);
+        return set_drive(i, MOTOR_MODE_SPEED, value, axis->parameter);
     case MOTOR_MSG_MOVE_RELATIVE:
-        return start_position_move(i, value, POSITION_FAST_DUTY, POSITION_SLOW_DUTY);
+    case MOTOR_MSG_MOVE_ABSOLUTE:
+        return start_position_move(i, value,
+                                   id == MOTOR_MSG_MOVE_ABSOLUTE ? POSITION_REFERENCE_ABSOLUTE : POSITION_REFERENCE_RELATIVE,
+                                   axis->parameter, POSITION_FAST_DUTY, POSITION_SLOW_DUTY);
     default:
         break;
     }
     if (m->mode) {
         return MOTOR_RESULT_BUSY;
     }
-    switch (command->id) {
+    switch (id) {
     case MOTOR_MSG_ZERO_ENCODER:
         m->position = m->target_count = 0;
         m->position_done = 0;
@@ -370,9 +468,25 @@ static MotorResult apply_motor_command(const MotorCommand *command) {
     return MOTOR_RESULT_OK;
 }
 
-/* Apply a new control request while the caller holds the motor lock. */
-static MotorResult apply_control(const MotorCommand *command) {
+/* Map the shared fault latched at ACK time to its protocol bit. */
+static uint16_t system_error_flags(MotorFault fault) {
+    return fault > MOTOR_FAULT_NONE && fault <= MOTOR_FAULT_DEMO_START_FAILED
+        ? (uint16_t)(1U << (fault - 1U)) : 0U;
+}
+
+/* Apply global commands once and each selected motor independently under the state lock. */
+static void apply_control(const MotorCommand *command, MotorAck *ack) {
     auto_armed = 0;
+    if (MotorMessage_IsBatch(command->id)) {
+        ack->has_axis_results = true;
+        for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
+            ack->axis_results[i] = (command->axis_mask & (1U << i)) != 0U
+                ? apply_motor_command(command->id, i, &command->axes[i])
+                : MOTOR_RESULT_NOT_SELECTED;
+        }
+        ack->system_error_flags = system_error_flags(motors[0].fault);
+        return;
+    }
     switch (command->id) {
     case MOTOR_MSG_STOP:
         stop_all();
@@ -385,81 +499,79 @@ static MotorResult apply_control(const MotorCommand *command) {
         }
         break;
     case MOTOR_MSG_START_DEMO:
-        return start_demo();
-    case MOTOR_MSG_KEEPALIVE: {
-        if (command->motor > MOTOR_COUNT) {
-            return MOTOR_RESULT_INVALID_ARGUMENT;
-        }
-        uint32_t now = Platform_Now();
-        for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
-            if ((command->motor == MOTOR_TARGET_ALL || command->motor == i + 1U) &&
-                (motors[i].mode == MOTOR_MODE_DUTY || motors[i].mode == MOTOR_MODE_SPEED)) {
-                motors[i].command_tick = now;
-            }
-        }
+        ack->result = start_demo(command->scenario);
+        break;
+    default:
+        ack->result = MOTOR_RESULT_UNSUPPORTED_ID;
         break;
     }
-    default:
-        return apply_motor_command(command);
-    }
-    return MOTOR_RESULT_OK;
 }
 
-/* Return the cached result for retries and reject older mutating requests. */
-static MotorResult control_request(const MotorCommand *command, uint32_t sequence) {
-    bool is_stop = command->id == MOTOR_MSG_STOP;
+/* Match every decoded value so a retry cannot change one motor and reuse a reply. */
+static bool same_control(const MotorCommand *first, const MotorCommand *second) {
+    if (first->id != second->id || first->scenario != second->scenario ||
+        first->axis_mask != second->axis_mask) {
+        return false;
+    }
+    for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
+        if (first->axes[i].value != second->axes[i].value ||
+            first->axes[i].parameter != second->axes[i].parameter) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Return the cached reply for retries and reject older mutating requests. */
+static void control_request(const MotorCommand *command, MotorAck *ack) {
+    uint32_t sequence = ack->request_sequence;
     uint32_t advance = sequence - latest_control_sequence;
     bool newer = control_history_count == 0U || (advance != 0U && advance < 0x80000000U);
-    if (!is_stop && !newer) {
+    if (command->id != MOTOR_MSG_STOP && !newer) {
         for (unsigned i = 0; i < control_history_count; ++i) {
             const ControlReply *reply = &control_history[i];
-            if (reply->sequence == sequence) {
-                const MotorCommand *original = &reply->command;
-                return command->id == original->id && command->motor == original->motor &&
-                       command->value == original->value
-                    ? reply->result : MOTOR_RESULT_SEQUENCE_CONFLICT;
+            if (reply->ack.request_sequence == sequence) {
+                if (same_control(command, &reply->command)) {
+                    *ack = reply->ack;
+                } else {
+                    ack->result = MOTOR_RESULT_SEQUENCE_CONFLICT;
+                }
+                return;
             }
         }
-        return MOTOR_RESULT_STALE_SEQUENCE;
+        ack->result = MOTOR_RESULT_STALE_SEQUENCE;
+        return;
     }
 
     configASSERT(xSemaphoreTake(control_mutex, portMAX_DELAY) == pdTRUE);
-    MotorResult result = apply_control(command);
+    apply_control(command, ack);
     configASSERT(xSemaphoreGive(control_mutex) == pdTRUE);
 
     if (newer) {
-        control_history[control_history_next] = (ControlReply){sequence, *command, result};
+        control_history[control_history_next] = (ControlReply){.command = *command, .ack = *ack};
         control_history_next = (control_history_next + 1U) % CONTROL_HISTORY_CAPACITY;
         if (control_history_count < CONTROL_HISTORY_CAPACITY) {
             ++control_history_count;
         }
         latest_control_sequence = sequence;
     }
-    return result;
 }
 
-/* Queue a complete ACK and its optional status snapshots as one TX unit. */
-static void send_reply(const MotorAck *ack, const MotorStatus *statuses, unsigned count) {
-    uint8_t bytes[(MOTOR_COUNT + 1U) * PROTOCOL_MAX_FRAME_SIZE];
+/* Queue one acknowledgement with the result of processing the request. */
+static void send_reply(const MotorAck *ack) {
     ProtocolFrame frame;
-    uint32_t sequence = tx_sequence;
-    MotorMessage_EncodeAck(ack, sequence++, &frame);
+    uint8_t bytes[PROTOCOL_FRAME_OVERHEAD + MOTOR_BATCH_ACK_LENGTH];
+    MotorMessage_EncodeAck(ack, tx_sequence, &frame);
     size_t size = Protocol_Encode(&frame, bytes, sizeof bytes);
-    configASSERT(size != 0U);
-    for (unsigned i = 0; i < count; ++i) {
-        MotorMessage_EncodeStatus(&statuses[i], sequence++, &frame);
-        size_t written = Protocol_Encode(&frame, &bytes[size], sizeof bytes - size);
-        configASSERT(written != 0U);
-        size += written;
-    }
+    configASSERT(size == PROTOCOL_FRAME_OVERHEAD + frame.length);
     if (Console_Queue(bytes, size)) {
-        tx_sequence = sequence;
+        ++tx_sequence;
     }
 }
 
-/* Dispatch a CRC-verified request and send its binary response. */
+/* Dispatch a verified request and send its binary response. */
 static void process_frame(const ProtocolFrame *frame) {
-    if (frame->id >= MOTOR_MSG_ACK) {
+    if (frame->id >= MOTOR_RESPONSE_ID_MIN) {
         return;
     }
     MotorCommand command;
@@ -468,24 +580,10 @@ static void process_frame(const ProtocolFrame *frame) {
         .request_id = frame->id,
         .result = MotorMessage_DecodeCommand(frame, &command)
     };
-    MotorStatus statuses[MOTOR_COUNT];
-    unsigned count = 0;
-    if (ack.result == MOTOR_RESULT_OK && command.id == MOTOR_MSG_GET_STATUS) {
-        if (command.motor > MOTOR_COUNT) {
-            ack.result = MOTOR_RESULT_INVALID_ARGUMENT;
-        } else {
-            unsigned first = command.motor ? command.motor - 1U : 0U;
-            count = command.motor ? 1U : MOTOR_COUNT;
-            configASSERT(xSemaphoreTake(control_mutex, portMAX_DELAY) == pdTRUE);
-            for (unsigned i = 0; i < count; ++i) {
-                statuses[i] = capture_status(first + i, frame->sequence);
-            }
-            configASSERT(xSemaphoreGive(control_mutex) == pdTRUE);
-        }
-    } else if (ack.result == MOTOR_RESULT_OK) {
-        ack.result = control_request(&command, frame->sequence);
+    if (ack.result == MOTOR_RESULT_OK && command.id != MOTOR_MSG_KEEPALIVE) {
+        control_request(&command, &ack);
     }
-    send_reply(&ack, statuses, count);
+    send_reply(&ack);
 }
 
 /* Calculate signed encoder movement across 16-bit or 32-bit rollover. */
@@ -510,6 +608,17 @@ static void initialize_motors(void) {
             initial_encoder_calibration[i].counts_per_rev <= 20000U;
         m->sign_calibrated = initial_encoder_calibration[i].encoder_sign == 1 ||
             initial_encoder_calibration[i].encoder_sign == -1;
+#if APP_DRY_RUN
+        /* Use virtual calibration on axes without a measured hardware entry. */
+        if (!m->counts_calibrated) {
+            m->counts_per_rev = 2096U;
+        }
+        if (!m->sign_calibrated) {
+            m->encoder_sign = 1;
+        }
+        m->counts_calibrated = m->sign_calibrated = 1;
+        MotorSim_Configure((MotorId)i, (uint16_t)m->counts_per_rev, m->encoder_sign);
+#endif
         m->fault = MOTOR_FAULT_NONE;
         stop(i);
         if (!Motor_Start(i)) {
@@ -520,6 +629,40 @@ static void initialize_motors(void) {
     }
     auto_start_tick = Platform_Now();
     auto_armed = POSITION_AUTO_RUN;
+}
+
+/* Detect stalled feedback after PWM is applied to a closed-loop motor. */
+static void watch_encoder(unsigned i, int32_t delta, uint32_t now) {
+    MotorState *m = &motors[i];
+    if (m->duty < DUTY_MIN || delta != 0) {
+        m->no_feedback_tick = 0;
+    } else if (m->no_feedback_tick == 0U) {
+        m->no_feedback_tick = now;
+    } else if (now - m->no_feedback_tick >= POSITION_STALL_TIMEOUT_MS) {
+        trip(i, MOTOR_FAULT_NO_ENCODER_MOTION);
+    }
+}
+
+/* Limit position-mode speed and slow the target near the encoder goal. */
+static void regulate_position_speed(unsigned i, int64_t remaining, uint32_t now) {
+    MotorState *m = &motors[i];
+    float limit_rpm = (float)m->max_rpm_x100 / 100.0f;
+    float measured = m->rpm * (float)m->move_direction;
+    if (measured >= limit_rpm) {
+        m->duty = m->request_duty = 0;
+        write_output(i, 0, now);
+        return;
+    }
+    float slow_counts = (float)m->counts_per_rev * POSITION_SLOW_WINDOW_DEG / 360.0f;
+    float distance = (float)llabs(remaining);
+    float duty_limit = distance <= slow_counts ? m->position_min_duty : m->position_max_duty;
+    float demand = bound(distance / slow_counts * limit_rpm, fminf(limit_rpm, 5.0f), limit_rpm);
+#if APP_DRY_RUN
+    /* Match the virtual plant's PWM-to-speed scale before applying PWM. */
+    duty_limit = fminf(duty_limit, limit_rpm * 100.0f / MOTOR_NOMINAL_OUTPUT_RPM);
+#endif
+    float feed_forward = demand * 100.0f / MOTOR_NOMINAL_OUTPUT_RPM;
+    m->request_duty = bound(feed_forward + KP * (demand - measured), DUTY_MIN, duty_limit);
 }
 
 /* Update encoder position and speed, then apply feedback for the active mode. */
@@ -543,7 +686,7 @@ static void sample_motor(unsigned i, uint32_t now, uint32_t elapsed) {
     }
     if (m->mode == MOTOR_MODE_POSITION && !m->braking) {
         int64_t remaining = (m->target_count - m->position) * m->encoder_sign;
-        int64_t tolerance = ((int64_t)m->counts_per_rev * POSITION_TOLERANCE_DEG + 359) / 360;
+        int64_t tolerance = m->position_tolerance;
         if ((m->move_direction > 0 && remaining <= tolerance) ||
             (m->move_direction < 0 && remaining >= -tolerance)) {
             stop(i);
@@ -554,19 +697,8 @@ static void sample_motor(unsigned i, uint32_t now, uint32_t elapsed) {
             trip(i, MOTOR_FAULT_ENCODER_DIRECTION);
             return;
         }
-        int64_t slow_counts = ((int64_t)m->counts_per_rev * POSITION_SLOW_WINDOW_DEG + 359) / 360;
-        m->request_duty = llabs(remaining) <= slow_counts ?
-            m->position_min_duty : m->position_max_duty;
-        if (m->duty >= DUTY_MIN && delta == 0) {
-            if (!m->no_feedback_tick) {
-                m->no_feedback_tick = now;
-            }
-            if (now - m->no_feedback_tick >= POSITION_STALL_TIMEOUT_MS) {
-                trip(i, MOTOR_FAULT_NO_ENCODER_MOTION);
-            }
-        } else {
-            m->no_feedback_tick = 0;
-        }
+        regulate_position_speed(i, remaining, now);
+        watch_encoder(i, delta, now);
         return;
     }
     if (m->mode != MOTOR_MODE_SPEED || m->braking) {
@@ -577,25 +709,21 @@ static void sample_motor(unsigned i, uint32_t now, uint32_t elapsed) {
         trip(i, MOTOR_FAULT_ENCODER_DIRECTION);
         return;
     }
-    float error = fabsf(m->target_rpm) - measured;
+    float target = fabsf(m->target_rpm);
+    float error = target - measured;
+    float feed_forward = target * 100.0f / MOTOR_NOMINAL_OUTPUT_RPM;
     float candidate = bound(m->integral + KI * error * ((float)elapsed / 1000.0f), 0, DUTY_MAX);
-    float output = KP * error + candidate;
+    float output = feed_forward + KP * error + candidate;
     if ((output >= 0 && output <= DUTY_MAX) ||
         (output > DUTY_MAX && error < 0) ||
         (output < 0 && error > 0)) {
         m->integral = candidate;
     }
-    m->request_duty = bound(KP * error + m->integral, 0, DUTY_MAX);
-    if (m->duty >= 20.0f && delta == 0) {
-        if (!m->no_feedback_tick) {
-            m->no_feedback_tick = now;
-        }
-        if (now - m->no_feedback_tick >= 1000U) {
-            trip(i, MOTOR_FAULT_NO_ENCODER_MOTION);
-        }
-    } else {
-        m->no_feedback_tick = 0;
+    m->request_duty = bound(feed_forward + KP * error + m->integral, 0, DUTY_MAX);
+    if (measured < target && m->request_duty > 0.0f && m->request_duty < DUTY_MIN) {
+        m->request_duty = DUTY_MIN;
     }
+    watch_encoder(i, delta, now);
 }
 
 /* Clear a broken UART stream and stop all motors on a transport fault. */
@@ -633,24 +761,25 @@ static void read_commands(void) {
     }
 }
 
-/* Run the configured angle sequence and advance after each completed move. */
+/* Run the selected angle sequence and advance after each completed move. */
 static void service_app(uint32_t now) {
     if (auto_armed && now - auto_start_tick >= POSITION_AUTO_START_DELAY_MS) {
         auto_armed = 0;
-        start_demo();
+        start_demo(MOTOR_DEMO_DEFAULT_SCENARIO);
     }
-    if (demo_active) {
-        const PositionDemoStep *step = &position_demo_steps[demo_step];
+    if (active_demo != NULL) {
+        const PositionDemoStep *step = &active_demo->steps[demo_step];
         MotorState *m = &motors[step->motor_id - 1];
         if (demo_waiting && m->position_done) {
             m->position_done = 0;
             demo_waiting = 0;
             demo_pause_tick = now;
-            if (++demo_step == position_demo_step_count) {
-                demo_active = 0;
+            if (++demo_step == active_demo->step_count) {
+                active_demo = NULL;
             }
         } else if (!demo_waiting && now - demo_pause_tick >= POSITION_DEMO_PAUSE_MS) {
-            if (start_position_move(step->motor_id - 1, step->degrees,
+            if (start_position_move(step->motor_id - 1, step->degrees, POSITION_REFERENCE_RELATIVE,
+                                    POSITION_DEMO_LIMIT_RPM_X100,
                                     (float)step->max_duty_percent,
                                     (float)step->min_duty_percent) != MOTOR_RESULT_OK) {
                 trip_all(MOTOR_FAULT_DEMO_START_FAILED);
@@ -669,11 +798,17 @@ void App_RunMotorCycle(MotorId motor) {
     uint32_t now = Platform_Now();
     if (m->mode == MOTOR_MODE_POSITION && now - m->command_tick > POSITION_MOVE_TIMEOUT_MS) {
         trip(motor, MOTOR_FAULT_POSITION_TIMEOUT);
-    } else if (m->mode && m->mode != MOTOR_MODE_POSITION && now - m->command_tick > COMMAND_TIMEOUT_MS) {
-        trip(motor, MOTOR_FAULT_COMMAND_TIMEOUT);
+    } else if (m->mode && !m->drive_started && now - m->command_tick >= MOTOR_START_TIMEOUT_MS) {
+        trip(motor, MOTOR_FAULT_START_TIMEOUT);
+    } else if ((m->mode == MOTOR_MODE_DUTY || m->mode == MOTOR_MODE_SPEED) &&
+               m->drive_started && now - m->started_tick >= m->duration_ms) {
+        stop(motor);
     }
     uint32_t elapsed = now - timing->sample_tick;
-    if (elapsed >= MOTOR_SAMPLE_PERIOD_MS) {
+    /* Keep the existing stillness window during braking and sample position control faster once driving. */
+    uint32_t sample_period = m->mode == MOTOR_MODE_POSITION && !m->braking
+        ? MOTOR_WORKER_PERIOD_MS : MOTOR_SAMPLE_PERIOD_MS;
+    if (elapsed >= sample_period) {
         timing->sample_tick = now;
         sample_motor(motor, now, elapsed);
     }
@@ -682,7 +817,7 @@ void App_RunMotorCycle(MotorId motor) {
     if (m->mode && !m->braking) {
         m->duty = bound(m->duty + bound(m->request_duty - m->duty, -step, step),
                         0, DUTY_MAX);
-        write_output(motor, m->duty);
+        write_output(motor, m->duty, now);
     }
     timing->heartbeat = now;
     configASSERT(xSemaphoreGive(control_mutex) == pdTRUE);
@@ -703,6 +838,7 @@ static void service_task_entry(void *argument) {
     const ApplicationService *settings = argument;
     TickType_t wake = xTaskGetTickCount();
     MotorMotionEvent batch[MOTION_EVENT_CAPACITY - 1U];
+    MotorTelemetry telemetry = {0};
     for (;;) {
         read_commands();
         configASSERT(xSemaphoreTake(control_mutex, portMAX_DELAY) == pdTRUE);
@@ -713,11 +849,19 @@ static void service_task_entry(void *argument) {
         }
         service_app(now);
         unsigned event_count = drain_motion_events(batch);
+        bool telemetry_due = now - telemetry_tick >= MOTOR_TELEMETRY_PERIOD_MS;
+        if (telemetry_due) {
+            telemetry_tick = now;
+            capture_telemetry(&telemetry);
+        }
         configASSERT(xSemaphoreGive(control_mutex) == pdTRUE);
         if (healthy) {
             Platform_RefreshWatchdog();
         }
         report_motion_events(batch, event_count);
+        if (telemetry_due) {
+            report_telemetry(&telemetry);
+        }
         Console_Flush();
         if (xTaskDelayUntil(&wake, settings->period) == pdFALSE) {
             wake = xTaskGetTickCount();
@@ -731,6 +875,7 @@ void App_Init(void) {
     configASSERT(control_mutex != NULL);
     initialize_motors();
     uint32_t now = Platform_Now();
+    telemetry_tick = now;
     for (unsigned i = 0; i < MOTOR_COUNT; ++i) {
         motor_timing[i] = (MotorTiming){now, now, now};
     }

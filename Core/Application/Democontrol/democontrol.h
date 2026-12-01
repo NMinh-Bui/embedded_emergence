@@ -18,9 +18,12 @@
 }
 
 #define POSITION_MAX_ANGLE_DEG 360L
-/* Defaults for MOVE_RELATIVE messages. Demo rows set their own duty values. */
+/* UART angle moves use these defaults. Demo rows set their own duty values. */
 #define POSITION_FAST_DUTY 25.0f
 #define POSITION_SLOW_DUTY 12.0f
+#define POSITION_MIN_LIMIT_RPM_X100 500U
+#define POSITION_MAX_LIMIT_RPM_X100 8300U
+#define POSITION_DEMO_LIMIT_RPM_X100 1500U
 #define POSITION_SLOW_WINDOW_DEG 15U
 #define POSITION_TOLERANCE_DEG 2U
 #define POSITION_MOVE_TIMEOUT_MS 15000U
@@ -47,6 +50,16 @@
     {1, -10, 25, 12} \
 }
 
+/* Demo 2 exercises each motor in both directions before moving to the next. */
+#define POSITION_DEMO_ALL_MOTORS_STEPS { \
+    {1,  10, 25, 12}, {1, -10, 25, 12}, \
+    {2,  10, 25, 12}, {2, -10, 25, 12}, \
+    {3,  10, 25, 12}, {3, -10, 25, 12}, \
+    {4,  10, 25, 12}, {4, -10, 25, 12}, \
+    {5,  10, 25, 12}, {5, -10, 25, 12}, \
+    {6,  10, 25, 12}, {6, -10, 25, 12} \
+}
+
 typedef struct {
     uint16_t counts_per_rev;
     int8_t encoder_sign;
@@ -59,10 +72,17 @@ typedef struct {
     int min_duty_percent;
 } PositionDemoStep;
 
-/* Both application modes use these tables from democontrol.c. */
+typedef struct {
+    uint8_t id;
+    const PositionDemoStep *steps;
+    unsigned step_count;
+} PositionDemoScenario;
+
+/* Both application modes use this source calibration table. */
 extern const EncoderCalibration initial_encoder_calibration[MOTOR_COUNT];
-extern const PositionDemoStep position_demo_steps[];
-extern const unsigned position_demo_step_count;
+
+/* Resolve the requested scenario ID and map zero to the default scenario. */
+const PositionDemoScenario *Democontrol_FindScenario(uint8_t id);
 
 /* Create the application task for physical motor control. */
 void Democontrol_CreateTask(unsigned priority, uint32_t period_ms);

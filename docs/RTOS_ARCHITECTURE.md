@@ -18,7 +18,7 @@ HAL configuration, newlib stubs, and CMSIS system source live in
 | Devices | `Core/Devices/Motor/motor.c` and `motor.h` | Motor workers, pin table, PWM and encoder timers, directional GPIO, output shutdown |
 | Platform | `Core/Platform/platform.c`, `Console/`, `FreeRTOSConfig.h` | HAL, clocks, SysTick, UART receive and transmit, hardware watchdog, startup, fatal errors |
 
-Edit `POSITION_DEMO_STEPS` and `POSITION_ENCODER_CALIBRATION` in
+Edit `POSITION_DEMO_STEPS`, `POSITION_DEMO_ALL_MOTORS_STEPS`, and `POSITION_ENCODER_CALIBRATION` in
 `Core/Application/Democontrol/democontrol.h`. Both application modes use
 the tables defined in `democontrol.c`.
 
@@ -30,7 +30,7 @@ Devices uses HAL and the Platform fatal handler. FreeRTOS sources live in
 
 | Tasks | Responsibility | Period | Priority | Stack per task |
 |---|---|---|---|---|
-| `Motor1` through `Motor6` | One motor per worker, including encoder feedback, control calculation, and PWM | 20 ms control, 100 ms encoder sample | 2 | 256 words (1 KiB) |
+| `Motor1` through `Motor6` | One motor per worker, including encoder feedback, control calculation, and PWM | 20 ms control, 20 ms position samples or 100 ms otherwise | 2 | 256 words (1 KiB) |
 | `Dryrun` or `Democontrol` | UART, angle sequence, status, and worker watchdog checks | 5 ms target | 1 | 1024 words (4 KiB) |
 
 The project creates seven tasks and FreeRTOS creates its idle task.
@@ -46,7 +46,7 @@ task feeds them to the streaming parser in `Core/protocols` and dispatches
 complete CRC-verified commands. One priority-inheritance mutex serializes
 motor state and output changes. It lets a worker stop and latch all six motors
 before another worker applies PWM. The application task captures requested
-status and motion events under the mutex, then encodes and queues frames
+all six states every 2 seconds and gathers motion events under the mutex. It encodes and queues frames
 after releasing it. USART2 transmits in the background using interrupts.
 See the [protocol reference](../Core/protocols/README.md).
 
@@ -56,11 +56,12 @@ the mutex. IWDG also covers a deadlocked mutex or an unresponsive service.
 SysTick supplies the 1 ms HAL tick and FreeRTOS tick once scheduling starts.
 The UART interrupt does not call RTOS APIs.
 
-Use `APP_DRY_RUN = 1` in `Core/config.h` to test with USB
-only. The controller starts timers and processes commands while holding the
-driver pins as inputs. Binary `MOTION_EVENT` frames report start and stop
-transitions. `GET_STATUS` requests detailed snapshots. The angle demo needs
-encoder feedback and can stop with the no-encoder-motion fault on the bare board.
+Use `APP_DRY_RUN = 1` in `Core/config.h` to test with USB only. The controller
+passes duty and direction to the software motor simulator while holding the
+driver pins as inputs. The same sampling and motion logic consumes simulated
+encoder counts. Binary `MOTION_EVENT` frames report start and stop transitions.
+A single `MOTOR_TELEMETRY` frame carries all six states. `START_DEMO` selects a scenario from
+the registry in `democontrol.c`.
 
 ## Pub-sub decision
 

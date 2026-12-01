@@ -201,7 +201,7 @@ static void Board_InitMotorGPIO(void) {
         const MotorHardware *h = &motor_hw[i];
         GPIO_InitTypeDef gpio = {0};
 #if APP_DRY_RUN
-        /* Leave direction and PWM pins as inputs while the timers run internally. */
+        /* Hold direction and PWM pins as inputs during simulated control. */
         gpio.Mode = GPIO_MODE_INPUT;
 #else
         gpio.Mode = GPIO_MODE_OUTPUT_PP;
@@ -235,9 +235,9 @@ void Motor_OutputsOff(void) {
         HAL_GPIO_WritePin(h->in1_port, h->in1_pin, GPIO_PIN_RESET);
         HAL_GPIO_WritePin(h->in2_port, h->in2_pin, GPIO_PIN_RESET);
     }
-#endif
     /* Use peripheral addresses: timer handles may not be initialized yet. */
     TIM10->CCR1 = TIM11->CCR1 = TIM12->CCR1 = TIM12->CCR2 = TIM13->CCR1 = TIM14->CCR1 = 0;
+#endif
 }
 
 /* Initialize motor pin routing followed by the timer peripherals. */
@@ -246,24 +246,32 @@ void Motor_Init(void) {
     Timers_Init();
 }
 
-/* Enable the selected motor's PWM timer channel and encoder counter. */
+/* Start physical timers when the motor controller uses real I/O. */
 bool Motor_Start(MotorId motor) {
+#if APP_DRY_RUN
+    (void)motor;
+    return true;
+#else
     const MotorHardware *hw = &motor_hw[motor];
     return HAL_TIM_PWM_Start(hw->pwm, hw->channel) == HAL_OK &&
            HAL_TIM_Encoder_Start(hw->encoder, TIM_CHANNEL_ALL) == HAL_OK;
+#endif
 }
 
-/* Write the requested timer compare value for one motor. */
+/* Apply the PWM compare value through the selected motor I/O. */
 void Motor_WritePwm(MotorId motor, uint32_t compare) {
+#if APP_DRY_RUN
+    MotorSim_SetPwm(motor, compare);
+#else
     const MotorHardware *hw = &motor_hw[motor];
     __HAL_TIM_SET_COMPARE(hw->pwm, hw->channel, compare);
+#endif
 }
 
 /* Apply forward, reverse, or idle direction to the selected driver channel. */
 void Motor_WriteDirection(MotorId motor, int direction) {
 #if APP_DRY_RUN
-    (void)motor;
-    (void)direction;
+    MotorSim_SetDirection(motor, direction);
 #else
     const MotorHardware *hw = &motor_hw[motor];
     HAL_GPIO_WritePin(hw->in1_port, hw->in1_pin, direction > 0 ? GPIO_PIN_SET : GPIO_PIN_RESET);
@@ -271,9 +279,14 @@ void Motor_WriteDirection(MotorId motor, int direction) {
 #endif
 }
 
-/* Read the current counter of the selected encoder timer. */
+/* Read the selected encoder source at the configured counter width. */
 uint32_t Motor_ReadEncoder(MotorId motor) {
+#if APP_DRY_RUN
+    uint32_t count = MotorSim_ReadCount(motor);
+    return motor_hw[motor].counter_bits == 16U ? (uint16_t)count : count;
+#else
     return __HAL_TIM_GET_COUNTER(motor_hw[motor].encoder);
+#endif
 }
 
 /* Return the width of the selected encoder counter. */

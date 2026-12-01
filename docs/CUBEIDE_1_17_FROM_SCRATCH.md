@@ -204,15 +204,17 @@ FreeRTOS, match those startup and interrupt settings before adding the motor app
 
 ## 11. Bring up hardware one axis at a time
 
-Start with `APP_DRY_RUN = 1` in `Core/config.h` to exercise duty commands and motion events over USB.
-To test encoders, power the Nucleo first, then encoder 5 V, and keep 12 V off.
-Send a `GET_STATUS` message for motor IDs 1 through 6 and check whether each
-raw position changes when its shaft moves. Use no internal pulls on the FT/FTf
-encoder pins. See the [binary frame examples](../Core/protocols/README.md#usb-dry-run-test).
+Start with `APP_DRY_RUN = 1` in `Core/config.h` to exercise duty commands,
+simulated encoder counts, and motion events over USB.
+To test physical encoders, build with `APP_DRY_RUN = 0`. Power the Nucleo first,
+then encoder 5 V, and keep 12 V off.
+Watch raw encoder positions in the periodic telemetry while turning each
+shaft. Use no internal pulls on the FT/FTf encoder pins. See the
+[USB test guide](../Core/protocols/README.md#usb-dry-run-test).
 
 Follow the [commissioning guide](SIX_MOTOR_COMMISSIONING.md) for physical
 motion, counts per revolution, encoder sign, low-duty and RPM testing,
-stop behavior, and the 10-second keepalive. The default PI gains are a starting
+stop behavior, and timed drive commands. The default PI gains are a starting
 point. Verify the actual load, limits, and encoder calibration before running
 the source-configured angle demo.
 
@@ -231,7 +233,7 @@ the source-configured angle demo.
 | Duplicate symbols | Keep the generated handlers and one set of application sources. |
 | Incorrect `raw_count` output | Select standard newlib and verify `%lld` support. |
 | RPM command is rejected | Set counts per revolution and sign for that motor. |
-| Duty or RPM stops after 10 seconds | Send the keepalive while testing. |
+| Duty or RPM stops at the requested duration | Compare the START and STOP event times with the requested duration. |
 | Regeneration drops custom code | Use the `USER CODE` regions and keep user code retention enabled. |
 
 Keep the `.ioc`, project settings, sources, drivers, linker script, and licenses

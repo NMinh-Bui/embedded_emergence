@@ -51,16 +51,15 @@ See the [RTOS architecture](docs/RTOS_ARCHITECTURE.md).
 ### USB-only dry run
 
 The default build uses `APP_DRY_RUN = 1` in `Core/config.h`.
-It starts the PWM and encoder timers and runs the controller while holding
-the driver PWM and direction pins as inputs. The USART2 link reports motion
-starts and stops as binary `MOTION_EVENT` frames with the Dry Run flag set.
+It runs the controller with simulated encoder counts while holding the driver
+PWM and direction pins as inputs. The USART2 link reports motion starts and
+stops as binary `MOTION_EVENT` frames with the Dry Run flag set.
 
 Build and flash in CubeIDE. Open the **ST-LINK Virtual COM Port** at
 **115200 baud, 8N1, no flow control**, then resume the CPU if the debugger pauses.
-Use the [Hercules HEX examples](Core/protocols/README.md#usb-dry-run-test) to
-clear any latched fault, run a duty test, request status, and stop.
-A complete angle move needs encoder feedback. A stationary count can trigger
-the `NO_ENCODER_MOTION` fault during the automatic demo.
+Use the [USB test guide](Core/protocols/README.md#usb-dry-run-test) to clear
+any latched fault, run a timed duty command, and watch periodic status.
+The simulator supplies feedback for duty control, speed control, and angle moves.
 
 When the motor hardware is ready, set `APP_DRY_RUN` to `0`, rebuild and flash
 to enable physical motor outputs. The demo timing is configured separately via
@@ -70,9 +69,12 @@ to enable physical motor outputs. The demo timing is configured separately via
 
 USART2 uses a point-to-point binary protocol with a 32-bit sequence and CRC
 on every frame. See the [message definitions and wire format](Core/protocols/README.md).
-Use `SET_DUTY` for an open-loop duty command, `MOVE_RELATIVE` for a calibrated
-output-shaft angle move, and `STOP` to stop all motors. `GET_STATUS` returns
-snapshots and `CLEAR_FAULT` clears the latched motor fault.
+Use `SET_DUTY` for open-loop duty, `MOVE_RELATIVE` for a signed angle change,
+`MOVE_ABSOLUTE` for a target from encoder zero, and `STOP` to stop all motors. `CLEAR_FAULT` clears the
+latched motor fault. STM32 sends one telemetry frame covering all six motors every
+2 seconds. Supply a motor selection mask followed by six records in M1–M6 order
+for timed duty or speed settings, or relative angles and speed ceilings.
+The ACK reports each motor result and the shared system error flags.
 
 Each motor has independent PWM, direction, encoder, calibration and PI state.
 Motor faults stop all six motors and latch an error. Commands can stop a
@@ -89,8 +91,12 @@ The accepted duty range is 5-80%, with minimum no greater than maximum.
 A row such as `{1, 30, 100, 0}` is rejected and the sequence does not start;
 PWM returns to zero automatically when the move finishes. M1's 2096-count / +1-sign calibration is
 nominal and must be checked on the installed motor before loading the arm.
-Other motors need their source calibration set before they can be used in the
-sequence. `STOP` cancels a pending or running sequence. `START_DEMO` can rerun it manually.
+Demo 2 runs +10° and -10° on each motor in order. Edit
+`POSITION_DEMO_ALL_MOTORS_STEPS` to change that scenario. Hardware runs require
+valid encoder calibration on each selected motor, and Dry Run seeds a nominal
+calibration for each simulated motor. Send `START_DEMO` with an empty payload
+for the default, `01` for demo 1, or `02` for demo 2. `STOP` cancels a pending
+or running sequence.
 See the [angle control and debug guide](docs/ANGLE_CONTROL_DEBUG.md).
 See the [wiring and flash guide](docs/WIRING_AND_FLASH_GUIDE_EN.pdf). The
 [software architecture PDF](docs/SOFTWARE_ARCHITECTURE_EN.pdf) describes the

@@ -119,11 +119,16 @@ static void retire_tx(void) {
     }
 }
 
-/* Append a complete frame, including any zero bytes. */
-bool Console_Queue(const uint8_t *data, size_t size) {
+/* Check the TX queue capacity after reclaiming completed bytes. */
+size_t Console_TxAvailable(void) {
     retire_tx();
     unsigned used = (tx_write + TX_CAPACITY - tx_read) % TX_CAPACITY;
-    if (size > TX_CAPACITY - 1U - used) {
+    return TX_CAPACITY - 1U - used;
+}
+
+/* Append a complete frame, including any zero bytes. */
+bool Console_Queue(const uint8_t *data, size_t size) {
+    if (size > Console_TxAvailable()) {
         return false;
     }
     for (size_t i = 0; i < size; ++i) {
