@@ -73,7 +73,7 @@ High speed**. Configure PA2/PA3 as USART2 TX/RX with no pull. For the bring-up
 test, configure LD2 on PA5 as **Output Push Pull, initial Low, No pull,
 Low speed**. The connector pin numbers are in the
 [wiring guide](WIRING_DIRECT_CONTROL_EN.md). The firmware pin table is in
-[motor_hw.c](../Core/Src/motor_hw.c).
+[motor.c](../Core/Devices/Motor/motor.c).
 
 ## 5. Configure the six encoder timers
 
@@ -192,56 +192,23 @@ Open the ST-LINK VCP at 115200 baud, 8N1, with no flow control and reset the
 USB-powered board to see the startup message. Use **Connect under reset**
 if an existing firmware causes repeated resets.
 
-## 10. Integrate the motor controller
+## 10. Use the FreeRTOS controller from this repository
 
-Copy these five project-owned files to the same paths in the generated project:
-
-- `Core/Inc/app.h`
-- `Core/Inc/motor_hw.h`
-- `Core/Inc/position_demo.h`
-- `Core/Src/app.c`
-- `Core/Src/motor_hw.c`
-
-Keep the generated `main.c`, startup, interrupt handlers, HAL/CMSIS, syscalls,
-and linker script. Add `app.h` and `motor_hw.h` in `USER CODE BEGIN Includes`
-in the generated `main.c`. After all generated `MX_*_Init()` calls, replace the
-startup message in `USER CODE BEGIN 2` with:
-
-```c
-Board_InitMotorGPIO();
-App_Init();
-```
-
-`Board_InitMotorGPIO()` applies the firmware pin settings after CubeMX
-initialization, including input mode for the motor driver pins when
-`MOTOR_DRY_RUN` is enabled. Replace the LED test in `USER CODE BEGIN 3` with:
-
-```c
-App_Poll();
-HAL_IWDG_Refresh(&hiwdg);
-```
-
-The app already starts PWM, encoders, and UART receive. It samples encoders
-about every 100 ms and ramps duty about every 20 ms. Keep blocking delays out
-of this loop.
-
-In `Error_Handler()`, add `Board_OutputsOff();` to the user code section
-before interrupts are disabled. To use the same output shutdown for processor
-faults, add that call at the start of the generated HardFault, MemManage,
-BusFault, and UsageFault user code regions and include `motor_hw.h` there.
-Keep one `SysTick_Handler()` with `HAL_IncTick()` and one USART2 IRQ handler.
-The UART callbacks live in `app.c`.
-
-Refresh the project, then build Debug and Release. Flash Debug and open the
-serial terminal. After reset, look for the `6 motors STOPPED` status and the
-dry-run notice when that mode is selected.
+The generated project is suitable for checking the MCU, GPIO mapping, timers,
+and USB serial setup. For the running motor application, import this repository
+as a separate project using the [CubeIDE import guide](CUBEIDE_1_17.md). Its
+FreeRTOS port owns the SVC and PendSV handlers and shares SysTick with HAL.
+See the [RTOS architecture](RTOS_ARCHITECTURE.md) for the boot code, task setup,
+and dry-run validation steps. If you later migrate the generated project to
+FreeRTOS, match those startup and interrupt settings before adding the motor app.
 
 ## 11. Bring up hardware one axis at a time
 
-Start with `MOTOR_DRY_RUN = 1` to exercise duty commands and logs over USB.
+Start with `APP_DRY_RUN = 1` in `Core/config.h` to exercise duty commands and motion events over USB.
 To test encoders, power the Nucleo first, then encoder 5 V, and keep 12 V off.
-Send `? 1` through `? 6` and check whether each `raw_count` changes when its
-shaft moves. Use no internal pulls on the FT/FTf encoder pins.
+Send a `GET_STATUS` message for motor IDs 1 through 6 and check whether each
+raw position changes when its shaft moves. Use no internal pulls on the FT/FTf
+encoder pins. See the [binary frame examples](../Core/protocols/README.md#usb-dry-run-test).
 
 Follow the [commissioning guide](SIX_MOTOR_COMMISSIONING.md) for physical
 motion, counts per revolution, encoder sign, low-duty and RPM testing,

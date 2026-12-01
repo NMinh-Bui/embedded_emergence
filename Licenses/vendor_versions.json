@@ -1,5 +1,9 @@
 {
   "Device": "5f41fb29d22773896c780052bf61e47fc924d524",
   "HAL": "c2e1406d7ea4b73aa42b98ddeb75a8670b1a5a16",
-  "CubeF4": "v1.28.1"
+  "CubeF4": "v1.28.1",
+  "FreeRTOS-Kernel": {
+    "Version": "V11.2.0",
+    "Commit": "0adc196d4bd52a2d91102b525b0aafc1e14a2386"
+  }
 }

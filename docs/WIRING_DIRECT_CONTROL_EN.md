@@ -80,7 +80,7 @@ Power supply enclosures, existing fuses and the motor-power disconnect are outsi
 ## Startup and shutdown
 
 1. Keep external encoder 5 V and motor 12 V OFF while wiring, resetting, flashing or debugging.
-2. Connect the Nucleo ST-LINK USB. Wait for firmware initialization and `6 motors STOPPED` on USART2 at 115200 8N1.
+2. Connect the Nucleo ST-LINK USB. After initialization, use [GET_STATUS](../Core/protocols/README.md) over USART2 at 115200 8N1 to check each motor state.
 3. Turn on external encoder 5 V. Check A/B levels and correct motor-to-counter mapping.
 4. Turn on motor 12 V only when ready to test a supported/unloaded joint.
 5. Before resetting/reflashing/removing USB, turn motor 12 V OFF, then encoder 5 V OFF. This also avoids applying live 5 V encoder signals while reset-time debug pulls are present.
@@ -93,7 +93,7 @@ DRI0041 specifies HIGH >= 3.0 V, LOW <= 0.8 V and 3-11 mA control-input current.
 
 ## Firmware
 
-The 30 motor GPIO assignments, timer/channel mapping, PWM frequency and encoder polarity are unchanged. `motor_hw.c` is the shared pin table. Encoder inputs use `MOTOR_ENCODER_INPUT_PULL = GPIO_NOPULL`, with a compile-time check that disallows pull resistors in this direct-5-V configuration. Comments now describe direct encoder wiring, not E1-E6 level shifters.
+The pin table in `Core/Devices/Motor/motor.c` lists all 30 motor GPIO assignments, timer channels, PWM frequency, and encoder polarity. Encoder inputs use `MOTOR_ENCODER_INPUT_PULL = GPIO_NOPULL`, enforced at compile time for the direct 5 V connection.
 
 Clock = HSI 16 MHz, PWM = 10 kHz (PSC 0, ARR 1599), encoder TI1+TI2 with filter 6, USART2 = PA2/PA3 at 115200 8N1. IWDG and motion-control behavior are unchanged. No code can verify external 5 V sequencing without additional hardware feedback.
 

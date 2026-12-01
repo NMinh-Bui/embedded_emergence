@@ -1,4 +1,6 @@
-param([string]$ToolchainBin = '')
+param(
+ [string]$ToolchainBin = ''
+)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 if (!$ToolchainBin) {
@@ -22,13 +24,20 @@ Push-Location -LiteralPath $root
 try {
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 $common = @('-mcpu=cortex-m4','-mthumb','-mfpu=fpv4-sp-d16','-mfloat-abi=hard','-DSTM32F446xx','-DUSE_HAL_DRIVER','-Og','-g3','-ffunction-sections','-fdata-sections','-Wall','-Wextra')
-$includes = @('Core/Inc','Drivers/HAL/Inc','Drivers/CMSIS/Device','Drivers/CMSIS/Core') | ForEach-Object { '-I' + $_ }
-$sources = @(Get-ChildItem "$root\Core\Src\*.c") + @(Get-ChildItem "$root\Drivers\HAL\Src\*.c") + @(Get-ChildItem "$root\Core\Src\*.s")
+$includes = @(
+ 'Core', 'Core/Platform', 'Core/Platform/STM32', 'Drivers/HAL/Inc', 'Drivers/CMSIS/Device', 'Drivers/CMSIS/Core',
+ 'Middlewares/FreeRTOS/include', 'Middlewares/FreeRTOS/portable/GCC/ARM_CM4F'
+) | ForEach-Object { '-I' + $_ }
+$sources = @(Get-ChildItem -Path "$root\Core" -Recurse -File -Filter '*.c') +
+           @(Get-ChildItem -Path "$root\Drivers\HAL\Src" -File -Filter '*.c') +
+           @(Get-ChildItem -Path "$root\Middlewares\FreeRTOS" -Recurse -File -Filter '*.c') +
+           @(Get-ChildItem -Path "$root\Core" -Recurse -File -Filter '*.s')
 $objects = @()
 foreach ($source in $sources) {
- $obj = 'build/' + $source.BaseName + '.o'
- $extra = if ($source.Extension -eq '.c') { @('-std=c11') } else { @('-x','assembler-with-cpp') }
  $sourceRelative = $source.FullName.Substring($root.Length + 1)
+ $obj = Join-Path $build ($sourceRelative + '.o')
+ New-Item -ItemType Directory -Force -Path (Split-Path $obj) | Out-Null
+ $extra = if ($source.Extension -eq '.c') { @('-std=c11') } else { @('-x','assembler-with-cpp') }
  $compileArgs = @($common) + @($includes) + @($extra) + @('-c', $sourceRelative, '-o', $obj)
  & "$ToolchainBin\arm-none-eabi-gcc.exe" @compileArgs
  if ($LASTEXITCODE) { throw "Compile failed: $($source.Name)" }

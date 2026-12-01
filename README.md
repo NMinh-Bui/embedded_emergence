@@ -11,7 +11,7 @@ Encoder inputs are FT/FTf alternate-function pins with no internal pulls.
 Power up USB before encoders; turn encoder power off before reset, reflash or USB removal.
 
 English wiring sheets and connection list: [WIRING_DIRECT_CONTROL_EN.md](docs/WIRING_DIRECT_CONTROL_EN.md).
-GPIO initialization and motor control now share one complete pin table in Core/Src/motor_hw.c; the physical pinout is preserved.
+The pin table in `Core/Devices/Motor/motor.c` defines GPIO, PWM, and encoder routing.
 Direct connection of all 18 driver inputs still requires measured GPIO current/logic-level validation before full-system operation. Driver 3.3 V compatibility alone is not a current-budget guarantee.
 Read the [six-motor commissioning guide](docs/SIX_MOTOR_COMMISSIONING.md) before connecting hardware.
 
@@ -20,6 +20,12 @@ Read the [six-motor commissioning guide](docs/SIX_MOTOR_COMMISSIONING.md) before
 ```powershell
 git clone https://github.com/NMinh-Bui/embedded_emergence.git
 Set-Location embedded_emergence
+```
+
+Place the protocol repository checkout at `Core/protocols` so that
+`Core/protocols/protocol.c` is available. Build from the firmware checkout.
+
+```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
@@ -34,51 +40,46 @@ Override the search with `-ToolchainBin 'C:\path\to\ARM\GCC\bin'`.
 Flash `build/motor_f446re.hex` using ST-LINK and STM32CubeProgrammer.
 Turn off motor 12 V and encoder 5 V before flashing, changing wires, resetting or debugging.
 
+### FreeRTOS motor workers
+
+The firmware runs one FreeRTOS worker per motor (M1–M6) and one application
+task for UART commands, demo steps, logging, and watchdog supervision.
+`APP_DRY_RUN` in `Core/config.h` selects `Dryrun` or `Democontrol` at build
+time. The same file holds task priorities, stack sizes, and periods.
+See the [RTOS architecture](docs/RTOS_ARCHITECTURE.md).
+
 ### USB-only dry run
 
-The default build uses `MOTOR_DRY_RUN = 1` in `Core/Inc/motor_hw.h`.
-It starts the PWM and encoder timers, accepts serial commands and runs the
-configured demo. The PWM timer compares update internally, while the driver
-PWM and direction pins stay configured as inputs with pull-downs. The
-`[DRY RUN]` log shows changes in PWM and direction and reports faults.
+The default build uses `APP_DRY_RUN = 1` in `Core/config.h`.
+It starts the PWM and encoder timers and runs the controller while holding
+the driver PWM and direction pins as inputs. The USART2 link reports motion
+starts and stops as binary `MOTION_EVENT` frames with the Dry Run flag set.
 
-Build and flash in CubeIDE. Open the **STLink Virtual COM Port** at
-**115200 baud, 8N1, no flow control** and resume the CPU if the debugger pauses.
-With the default source settings, wait 15 seconds for the first angle step, or
-send `D 1 20` followed by Enter to exercise the PWM path without encoder feedback.
-The command cancels the pending automatic demo. Send `S` to stop.
-A complete angle move requires encoder feedback. With a stationary encoder count,
-the existing `no_encoder_motion` fault stops the angle step.
+Build and flash in CubeIDE. Open the **ST-LINK Virtual COM Port** at
+**115200 baud, 8N1, no flow control**, then resume the CPU if the debugger pauses.
+Use the [Hercules HEX examples](Core/protocols/README.md#usb-dry-run-test) to
+clear any latched fault, run a duty test, request status, and stop.
+A complete angle move needs encoder feedback. A stationary count can trigger
+the `NO_ENCODER_MOTION` fault during the automatic demo.
 
-When the motor hardware is ready, set `MOTOR_DRY_RUN` to `0`, rebuild and flash
+When the motor hardware is ready, set `APP_DRY_RUN` to `0`, rebuild and flash
 to enable physical motor outputs. The demo timing is configured separately via
-`POSITION_AUTO_RUN` in `Core/Inc/position_demo.h`.
+`POSITION_AUTO_RUN` in `Core/Application/Democontrol/democontrol.h`.
 
 ### Motor-control commands
 
-Serial: 115200 8N1, no flow control. One command per line:
-
-| Command | Action |
-|---|---|
-| D 1 20 | Motor 1 at 20% duty |
-| D 6 -20 | Motor 6 in reverse at 20% duty |
-| D 2 0 | Stop motor 2 only |
-| S | Stop all six motors |
-| C 1 2096 | Set physically verified encoder counts/output revolution for M1 |
-| E 1 1 | Set M1 encoder direction (+1 or -1) |
-| R 1 20 | M1 target 20 RPM; C/E required first |
-| A 1 30 / A 1 -30 | Optional serial move of M1 output shaft by relative degrees; valid source or RAM calibration required |
-| P | Optional serial rerun of the angle sequence in `Core/Inc/position_demo.h` |
-| Z 1 | Zero M1 raw count while stopped |
-| K / K 1 | Refresh all / selected 10-second timeouts |
-| X | Clear all latched faults and remain stopped |
-| ? / ? 1 | Request all / selected motor status |
+USART2 uses a point-to-point binary protocol with a 32-bit sequence and CRC
+on every frame. See the [message definitions and wire format](Core/protocols/README.md).
+Use `SET_DUTY` for an open-loop duty command, `MOVE_RELATIVE` for a calibrated
+output-shaft angle move, and `STOP` to stop all motors. `GET_STATUS` returns
+snapshots and `CLEAR_FAULT` clears the latched motor fault.
 
 Each motor has independent PWM, direction, encoder, calibration and PI state.
-Any motor fault/timeout stops and latches all six motors. S and D n 0 are
-ordinary stop commands, not faults. Calibration is RAM only and lost at reset.
+Motor faults stop all six motors and latch an error. Commands can stop a
+single motor with duty zero or all motors with `STOP`. Calibration set over
+USART2 is stored in RAM until reset.
 
-Edit `Core/Inc/position_demo.h` to set each step's motor ID, signed
+Edit `POSITION_DEMO_STEPS` in `Core/Application/Democontrol/democontrol.h` to set each step's motor ID, signed
 relative output-shaft degrees, maximum PWM duty and near-target minimum duty. The configured sequence runs once, automatically,
 15 seconds after startup; no serial terminal or command is needed. The default
 example is M1 +10°, then M1 -10°, each with 25% maximum and 12%
@@ -89,9 +90,14 @@ A row such as `{1, 30, 100, 0}` is rejected and the sequence does not start;
 PWM returns to zero automatically when the move finishes. M1's 2096-count / +1-sign calibration is
 nominal and must be checked on the installed motor before loading the arm.
 Other motors need their source calibration set before they can be used in the
-sequence. `S` cancels a pending or running sequence; `P` can rerun it manually.
+sequence. `STOP` cancels a pending or running sequence. `START_DEMO` can rerun it manually.
 See the [angle control and debug guide](docs/ANGLE_CONTROL_DEBUG.md).
-See the [wiring and flash guide](docs/WIRING_AND_FLASH_GUIDE_EN.pdf) and [software architecture](docs/SOFTWARE_ARCHITECTURE_EN.pdf). The PDFs cover the hardware setup and controller architecture. For the current dry-run default, follow the README section above. Their editable LaTeX projects are in [latex_wiring_flash_guide](docs/latex_wiring_flash_guide) and [latex_software_architecture](docs/latex_software_architecture).
+See the [wiring and flash guide](docs/WIRING_AND_FLASH_GUIDE_EN.pdf). The
+[software architecture PDF](docs/SOFTWARE_ARCHITECTURE_EN.pdf) describes the
+earlier single-loop firmware. The [RTOS architecture](docs/RTOS_ARCHITECTURE.md)
+describes the current scheduler, layers, and worker configuration.
+The editable LaTeX projects are in [latex_wiring_flash_guide](docs/latex_wiring_flash_guide)
+and [latex_software_architecture](docs/latex_software_architecture).
 
 These relative moves do not provide homing, absolute joint position, joint
 limits, current sensing, gravity compensation or coordinated trajectories.
@@ -99,7 +105,7 @@ Driver electrical braking is not a guaranteed gravity-holding brake.
 Support the arm mechanically during commissioning.
 
 This is now an STM32CubeIDE managed-build C project for version 1.17.
-Core/Src and Drivers/HAL/Src are compiled in place. Debug and Release use
+Core, Drivers/HAL/Src, and Middlewares/FreeRTOS are compiled in place. Debug and Release use
 STM32F446RETx, Cortex-M4, FPv4-SP-D16 / hard ABI, and the existing linker script.
 Standard newlib is selected to support the 64-bit encoder count formatter.
 
@@ -112,9 +118,8 @@ CubeIDE outputs: Debug/embedded_stm32.elf, .hex, .bin.
 Release outputs: Release/embedded_stm32.elf, .hex, .bin.
 The original PowerShell build remains available and writes build/motor_f446re.*.
 
-This project does not contain a CubeMX .ioc configuration: peripheral setup
-is in the existing main.c. CubeIDE can edit/build/debug it; there is no CubeMX
-pinout editor for this source project yet. Do not generate another main.c over it.
+This project uses hand-written HAL initialization in `Core/Platform` and
+`Core/Devices`. The separate CubeMX tutorial covers the peripheral setup.
 
 For debug, select the project and create an STM32 C/C++ Application debug
 configuration with ST-LINK/SWD. Turn off motor power before flashing/debugging.

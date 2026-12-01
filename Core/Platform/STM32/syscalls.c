@@ -6,6 +6,7 @@
 
 extern char _heap_start, _heap_end;
 
+/* Reserve memory from the linker-defined newlib heap. */
 void *_sbrk(ptrdiff_t increment) {
     static char *current;
     if (!current) {
@@ -20,23 +21,27 @@ void *_sbrk(ptrdiff_t increment) {
     return old;
 }
 
+/* Report that this firmware has no open file descriptor to close. */
 int _close(int fd) {
     (void)fd;
     errno = EBADF;
     return -1;
 }
 
+/* Describe the standard stream as a character device. */
 int _fstat(int fd, struct stat *st) {
     (void)fd;
     st->st_mode = S_IFCHR;
     return 0;
 }
 
+/* Identify standard streams as terminal devices for newlib. */
 int _isatty(int fd) {
     (void)fd;
     return 1;
 }
 
+/* Report that character streams do not support seeking. */
 int _lseek(int fd, int offset, int whence) {
     (void)fd;
     (void)offset;
@@ -45,6 +50,7 @@ int _lseek(int fd, int offset, int whence) {
     return -1;
 }
 
+/* Report that newlib has no stream input backend. */
 int _read(int fd, char *buffer, int length) {
     (void)fd;
     (void)buffer;
@@ -53,6 +59,7 @@ int _read(int fd, char *buffer, int length) {
     return -1;
 }
 
+/* Report that UART output uses the console API directly. */
 int _write(int fd, const char *buffer, int length) {
     (void)fd;
     (void)buffer;
@@ -61,10 +68,12 @@ int _write(int fd, const char *buffer, int length) {
     return -1;
 }
 
+/* Return the fixed process ID for this bare-metal program. */
 int _getpid(void) {
     return 1;
 }
 
+/* Reject POSIX signal requests on the bare-metal target. */
 int _kill(int pid, int signal) {
     (void)pid;
     (void)signal;
@@ -72,6 +81,7 @@ int _kill(int pid, int signal) {
     return -1;
 }
 
+/* Hold the CPU if the C runtime requests program exit. */
 void _exit(int status) {
     (void)status;
     while (1) {

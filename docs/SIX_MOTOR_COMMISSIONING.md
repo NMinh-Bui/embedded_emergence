@@ -37,36 +37,36 @@ CubeProgrammer, program and verify the HEX file, or load the BIN at
 `0x08000000`. See the [wiring and flash PDF](WIRING_AND_FLASH_GUIDE_EN.pdf).
 
 Start over USB with dry run enabled. When the wiring has been verified, set
-`MOTOR_DRY_RUN` to `0` and rebuild before testing physical motion. Support the
+`APP_DRY_RUN` to `0` in `Core/config.h` and rebuild before testing physical motion. Support the
 arm, begin with one isolated or unloaded motor, and verify its direction and
 encoder response before combining axes. The source-configured sequence starts
 once after 15 seconds by default. See [angle control and debugging](ANGLE_CONTROL_DEBUG.md).
 
 ## Serial control and calibration
 
-Use 115200 baud, 8N1, and no flow control. Terminate commands with CR or LF.
-`S` is processed as soon as the controller sees the character. Motor commands
-use an ID from 1 to 6. See the [command table](../README.md#motor-control-commands).
+Use 115200 baud, 8N1, and no flow control. Send CRC-verified binary frames.
+Motor IDs range from 1 to 6. See the [wire format and command table](../Core/protocols/README.md).
 
 Duty mode accepts zero or a signed magnitude of 5% through 80%. RPM mode
-accepts targets from -60 through 60 RPM. Both modes have a 10-second command
-timeout. Send `K` periodically, for example every 2 to 5 seconds, if the motor
-should continue running. The `A` angle command accepts signed moves up to
-360 degrees and uses a separate 15-second timeout. A latched fault stops all
-motors. Correct its cause and use `X` to clear it. `src=3` identifies M3 and
-`src=0` indicates a system-wide fault. Ordinary stop commands do not latch faults.
+accepts targets from −60 through +60 RPM. Both modes have a 10-second command
+timeout. Send `KEEPALIVE` periodically with a fresh sequence, for example every
+2 to 5 seconds, to keep an active command running. `MOVE_RELATIVE` accepts
+signed moves up to 360 degrees and uses a separate 15-second timeout.
+A latched fault stops all motors. Correct its cause, then send `CLEAR_FAULT`.
+In status, fault source 3 identifies M3 and 0 indicates a system-wide fault.
 
-The firmware reports one motor about every 100 ms. `rpm_x100=2000` represents
-20 RPM. `raw_count` is the uncorrected A/B count. `cal=1/1` confirms both
-encoder calibration fields are set. Applied PWM below 5% is zero.
+Use `GET_STATUS` with motor 0 for all motors or 1 for M1. A reported
+RPM × 100 value of 2000 represents 20 RPM. Raw position is the uncorrected
+A/B count, and the two calibration bits confirm the configured encoder values.
+Applied PWM below 5% is zero.
 
 Measure the count change over one or more gearbox output-shaft revolutions in
-the current TI12 encoder mode. Use `Z n` to zero the count while stopped and
-avoid forcing a gearbox that cannot be turned by hand. Enter the verified
-counts per revolution with `C n <counts>`. With the arm supported, use a
-positive duty command to check whether the raw count rises. Stop first, then
-set `E n 1` for a rising count or `E n -1` for a falling count. Try RPM mode
-after both values are set. Repeat for all six motors. Serial C/E calibration
-lives in RAM, while the source values in `Core/Inc/position_demo.h` are built
-into firmware. The nominal M1 value of 2096 counts per turn requires validation
-on the installed motor.
+the current TI12 encoder mode. Use `ZERO_ENCODER` while stopped and avoid
+forcing a gearbox that cannot be turned by hand. Enter the verified counts per
+revolution with `SET_ENCODER_COUNTS`. With the arm supported, use a positive
+duty command to check whether the raw count rises. Stop first, then send
+`SET_ENCODER_SIGN` with +1 for a rising count or −1 for a falling count.
+Try RPM mode after both values are set. Repeat for all six motors. UART
+calibration is stored in RAM. Source values in
+`Core/Application/Democontrol/democontrol.h` are built into the firmware.
+Validate the nominal M1 value of 2096 counts per turn on the installed motor.

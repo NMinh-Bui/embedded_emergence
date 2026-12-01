@@ -1,7 +1,7 @@
 # Open embedded_stm32 in STM32CubeIDE 1.17
 
 The cloned directory contains `.project` and `.cproject`, the Debug and Release
-configurations for the STM32F446RE, and the HAL/CMSIS sources.
+configurations for the STM32F446RE, and the HAL/CMSIS and FreeRTOS sources.
 
 ## Import the project
 
@@ -31,13 +31,14 @@ CubeIDE uses its bundled ARM GCC and Make. On Windows, `build.ps1` is an
 alternative and writes `build/motor_f446re.*`.
 
 The build targets STM32F446RETx with Cortex-M4, FPv4-SP-D16, and the hard-float
-ABI. It compiles `Core/Src` and `Drivers/HAL/Src` using headers from `Core/Inc`,
-`Drivers/HAL/Inc`, `Drivers/CMSIS/Device`, and `Drivers/CMSIS/Core`. The shared
+ABI. It compiles the project, STM32 HAL, and FreeRTOS sources. The compiler
+uses `Core/Platform/STM32` for the HAL configuration and `Core/Platform` for
+the FreeRTOS configuration. The shared
 defines are `STM32F446xx` and `USE_HAL_DRIVER`. Debug also defines `DEBUG`.
 The project uses `STM32F446RE_FLASH.ld` and standard newlib for 64-bit encoder
 count formatting.
 
-The repository uses hand-written HAL initialization in `Core/Src/main.c` and
+The repository uses FreeRTOS with hand-written HAL initialization in the Platform and Devices layers and
 has no `.ioc`. To create a separate CubeMX project, follow the
 [from-scratch guide](CUBEIDE_1_17_FROM_SCRATCH.md).
 
@@ -48,7 +49,7 @@ Nucleo using its ST-LINK USB port. Select **Run > Debug Configurations >
 STM32 C/C++ Application**, choose `Debug/embedded_stm32.elf`, and select
 **ST-LINK / SWD**. Choose **Debug**, then press **F8** if execution stops at
 `main()`. The repository defaults to dry run. Open the ST-LINK Virtual COM Port
-at 115200 baud, 8N1, with no flow control to see the logs.
+at 115200 baud, 8N1, with no flow control. Use the [binary protocol examples](../Core/protocols/README.md#usb-dry-run-test) to send commands and inspect responses.
 
 A clean clone was imported and built with CubeIDE. The Debug build completed
 with zero errors and three unused-parameter warnings in the ST HAL library.

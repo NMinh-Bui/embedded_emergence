@@ -3,18 +3,19 @@
 The NUCLEO-F446RE controls six FIT0185 motors through three DRI0041 drivers.
 The source-configured demo runs once after 15 seconds of CPU run time by
 default. A breakpoint pauses the firmware's tick. The default firmware build
-uses dry run, so it runs the controller and logs requests while holding the
+uses dry run, so it runs the controller and sends binary motion events while holding the
 motor output pins as inputs.
 
 ## Configure the angle sequence
 
-Open `Core/Inc/position_demo.h` and edit `position_demo_steps`:
+Open `Core/Application/Democontrol/democontrol.h` and edit the rows in
+`POSITION_DEMO_STEPS`. Keep the backslash at the end of each continued line.
 
 ```c
-static const PositionDemoStep position_demo_steps[] = {
-    {1,  10, 25, 12},
-    {1, -10, 25, 12}
-};
+#define POSITION_DEMO_STEPS { \
+    {1,  10, 25, 12}, \
+    {1, -10, 25, 12} \
+}
 ```
 
 Each row contains `{motor_id, degrees, max_duty_percent, min_duty_percent}`.
@@ -32,11 +33,11 @@ The controller requests the minimum duty within `POSITION_SLOW_WINDOW_DEG`
 (15 degrees by default), and the maximum outside that window. The default
 10-degree steps therefore request 12% throughout. The default encoder tolerance
 is 2 degrees. `POSITION_FAST_DUTY` and `POSITION_SLOW_DUTY` apply when the
-serial `A` command starts a move. The demo uses the limits in each row.
+`MOVE_RELATIVE` message starts a move. The demo uses the limits in each row.
 Set `POSITION_AUTO_RUN` to `0` to disable the automatic start, or change
 `POSITION_AUTO_START_DELAY_MS` to adjust the 15-second delay.
 
-`initial_encoder_calibration` stores `{counts_per_rev, encoder_sign}` for
+`POSITION_ENCODER_CALIBRATION` stores `{counts_per_rev, encoder_sign}` for
 M1 through M6. M1 defaults to a nominal 2096 counts per output-shaft revolution
 and an assumed sign of +1. Measure both values on the actual motor before
 attaching a load. Check the sign if a move reports `encoder_direction`.
@@ -44,17 +45,17 @@ Set the measured calibration for M2 through M6 before adding them to the demo.
 
 ## Build and run
 
-1. Test over USB with `MOTOR_DRY_RUN = 1` in `Core/Inc/motor_hw.h`. Save the
+1. Test over USB with `APP_DRY_RUN = 1` in `Core/config.h`. Save the
    edited configuration, build Debug, and flash following the
    [CubeIDE guide](CUBEIDE_1_17.md).
-2. Resume the CPU with F8 if the debugger stops at `main()`. The ST-LINK
-   Virtual COM Port shows direction and PWM requests at 115200 baud, 8N1,
-   with no flow control. A stationary encoder count can trigger
-   `no_encoder_motion` during a dry-run angle move. Send `X` to clear the
-   fault, `D 1 20` to try the PWM path, and `S` to stop.
+2. Resume the CPU with F8 if the debugger stops at `main()`. Open the ST-LINK
+   Virtual COM Port at 115200 baud, 8N1, with no flow control. Use the
+   [protocol HEX examples](../Core/protocols/README.md#usb-dry-run-test) to
+   clear faults, run a duty test, query encoder readings and stop. A stationary
+   encoder count can trigger the no-encoder-motion fault during an angle move.
 3. For physical motion, support the arm, start with one unloaded motor, and
    follow the [wiring and power sequence](WIRING_DIRECT_CONTROL_EN.md).
-   Set `MOTOR_DRY_RUN` to `0`, then rebuild and flash with both external
+   Set `APP_DRY_RUN` to `0`, then rebuild and flash with both external
    supplies off. After initialization, turn on encoder 5 V before motor
    12 V and before the automatic demo starts.
 4. After changing angle or duty values, rebuild and flash again. A reset
@@ -71,8 +72,9 @@ With motor power off, set a breakpoint in `start_position_move()` or
 `position_min_duty`, and `fault`. Global variables `demo_step` and `auto_armed`
 show the sequence state. Mode 0 means stopped and mode 3 means angle control.
 Use Live Expressions or serial status to observe a running controller without
-halting it. `P` reruns the sequence and `? 1` requests M1 status. A completed
-serial command during the delay cancels the pending automatic start.
+halting it. `START_DEMO` reruns the sequence, and `GET_STATUS` requests a
+motor snapshot. A new control request during the delay cancels the automatic
+start.
 
 The controller uses relative output-shaft counts. The prototype does not home
 the arm, enforce joint limits, measure current, compensate for gearbox backlash,
